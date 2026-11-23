@@ -29,6 +29,17 @@
 		reverse_proxy valhalla:8002
 	}
 
+	# Address and place search (Photon), same login.
+	handle /search {
+		route { # route keeps this order: check the login first, then rewrite to the Photon path
+			forward_auth auth:8081 {
+				uri /auth/verify
+			}
+			rewrite * /api?{query}
+			reverse_proxy photon:2322
+		}
+	}
+
 	# Map tiles need one too.
 	handle_path /tiles/* {
 		forward_auth auth:8081 {

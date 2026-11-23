@@ -5,6 +5,7 @@ const tileset = __DEV__ ? 'sydney' : 'australia';
 export const config = {
   base,
   valhalla: `${base}/route`,
+  search: `${base}/search`,
   trace: `${base}/trace_attributes`,
   auth: `${base}/auth`,
   tiles: `${base}/tiles/${tileset}/{z}/{x}/{y}`,

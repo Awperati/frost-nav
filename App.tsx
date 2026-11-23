@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
@@ -8,7 +8,8 @@ import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
 import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
-import { fetchLimits, fetchLoop, fetchRoute } from './src/api';
+import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
+import { worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { AuthError, dropSession, loadSession, logout } from './src/auth';
 import LoginScreen from './src/LoginScreen';
@@ -32,8 +33,12 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [dest, setDest] = useState<Place | null>(null);
   const [pickup, setPickup] = useState<Place | null>(null); // set by a Flash link: route starts here, not at the GPS fix
   const said = useRef(new Set<string>());
+  const posRef = useRef<Place | null>(null);
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<SearchResult[]>([]);
   const speed = useRef(0);
 
+  posRef.current = pos;
   const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
 
   // GPS: position, smoothed heading, speed.
@@ -61,13 +66,23 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         if (flash) { setMode(flash.mode); setPickup(flash.pickup); setDest(flash.dropoff); return; }
         const req = parseIncoming(url);
         if (req?.dest) { setMode(req.mode); setPickup(null); setDest(req.dest); }
-        else if (req?.query) setMsg('Address search needs the search server (not set up yet)');
+        else if (req?.query) {
+          const r = await searchPlaces(req.query, posRef.current);
+          if (r[0]) { setMode(req.mode); setPickup(null); setDest(r[0].place); } else setMsg(`No match for ${req.query}`);
+        }
       } catch (e) { fail(e); }
     };
     Linking.getInitialURL().then(handle);
     const s = Linking.addEventListener('url', (e) => handle(e.url));
     return () => s.remove();
   }, []);
+
+  // Search as you type (after a short pause).
+  useEffect(() => {
+    if (!worthSearching(q)) { setResults([]); return; }
+    const t = setTimeout(() => { searchPlaces(q, posRef.current).then(setResults).catch(fail); }, 350);
+    return () => clearTimeout(t);
+  }, [q]);
 
   // Route to a destination whenever we have both ends.
   useEffect(() => {
@@ -140,6 +155,17 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       </Map>
 
       <View style={s.top}>
+        {!navigating && (
+          <>
+            <TextInput style={s.search} placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
+            {results.map((r, i) => (
+              <Pressable key={i} style={s.result} onPress={() => { setQ(''); setResults([]); setPickup(null); setDest(r.place); }}>
+                <Text style={s.resultTitle}>{r.title}</Text>
+                {!!r.subtitle && <Text style={s.resultSub}>{r.subtitle}</Text>}
+              </Pressable>
+            ))}
+          </>
+        )}
         {route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && <Text style={s.sub}>Off route, finding a new one</Text>}
@@ -197,6 +223,10 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.navy },
   map: { flex: 1 },
   top: { position: 'absolute', top: 48, left: space.pad, right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
+  search: { backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, marginBottom: 8 },
+  result: { paddingVertical: 8, borderTopColor: c.panel, borderTopWidth: 1 },
+  resultTitle: { color: c.ice, fontSize: 16, fontWeight: '600' },
+  resultSub: { color: c.muted, fontSize: 13 },
   instr: { color: c.ice, fontSize: 20, fontWeight: '700' },
   sub: { color: c.muted, fontSize: 14, marginTop: 4 },
   bottom: { position: 'absolute', bottom: 24, left: space.pad, right: space.pad, gap: space.choiceGap },
