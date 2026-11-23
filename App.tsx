@@ -123,7 +123,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <View style={s.root}>
-      <Map style={s.map} mapStyle={style} attribution={false} logo={false}>
+      <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false}>
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
         {line && (
           <GeoJSONSource id="route" data={line}>
