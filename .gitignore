@@ -13,3 +13,4 @@ server/.env
 server/auth-data/
 server/valhalla/
 server/au/
+server/photon/

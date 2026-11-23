@@ -1,0 +1,109 @@
+// Where are we on the route? Snap the GPS fix to the line, find the next turn, spot off-route and arrival.
+import type { Place } from './intents';
+import type { Maneuver, Route } from './valhalla';
+
+const R = 6371008.8;
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** Flat-earth distance in metres: fine over the few hundred metres between neighbouring route points. */
+function flat(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const x = rad(bLon - aLon) * Math.cos(rad((aLat + bLat) / 2));
+  const y = rad(bLat - aLat);
+  return Math.hypot(x, y) * R;
+}
+
+export interface Snap { index: number; distFromRouteM: number; alongM: number }
+
+export function cumulative(shape: [number, number][]): number[] {
+  const cum = [0];
+  for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + flat(shape[i - 1][1], shape[i - 1][0], shape[i][1], shape[i][0]));
+  return cum;
+}
+
+/** Closest point on the polyline to p. `fromIndex` limits the search so a loop that returns to its start does not jump back. */
+export function snap(shape: [number, number][], cum: number[], p: Place, fromIndex = 0): Snap {
+  let best: Snap = { index: fromIndex, distFromRouteM: Infinity, alongM: cum[fromIndex] ?? 0 };
+  for (let i = Math.max(0, fromIndex); i < shape.length - 1; i++) {
+    const [aLon, aLat] = shape[i], [bLon, bLat] = shape[i + 1];
+    const kx = Math.cos(rad((aLat + bLat) / 2));
+    const ax = 0, ay = 0;
+    const bx = rad(bLon - aLon) * kx * R, by = rad(bLat - aLat) * R;
+    const px = rad(p.lon - aLon) * kx * R, py = rad(p.lat - aLat) * R;
+    const len2 = bx * bx + by * by;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * bx + (py - ay) * by) / len2));
+    const d = Math.hypot(px - (ax + t * bx), py - (ay + t * by));
+    if (d < best.distFromRouteM) best = { index: i, distFromRouteM: d, alongM: cum[i] + t * Math.sqrt(len2) };
+  }
+  return best;
+}
+
+export interface SpeedLimit { fromIndex: number; toIndex: number; kph: number }
+export function limitAt(limits: SpeedLimit[], index: number): number | null {
+  const l = limits.find((x) => index >= x.fromIndex && index < x.toIndex);
+  return l ? l.kph : null;
+}
+
+export interface Progress {
+  state: 'on' | 'off' | 'arrived';
+  alongM: number;
+  remainingM: number;
+  index: number;
+  distFromRouteM: number;
+  next: Maneuver | null;
+  distToNextM: number;
+}
+
+export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number }
+export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30 }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15 } } as const;
+
+export class RouteTracker {
+  route: Route; cum: number[]; opts: TrackerOpts;
+  private index = 0; private offCount = 0; private arrived = false;
+  constructor(route: Route, opts: TrackerOpts) { this.route = route; this.cum = cumulative(route.shape); this.opts = opts; }
+
+  get totalM() { return this.cum[this.cum.length - 1] ?? 0; }
+
+  update(p: Place): Progress {
+    const s = snap(this.route.shape, this.cum, p, Math.max(0, this.index - 2));
+    const remainingM = Math.max(0, this.totalM - s.alongM);
+    const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
+    const distToNextM = next ? this.cum[next.shapeStart] - s.alongM : remainingM;
+    const last = this.route.shape[this.route.shape.length - 1];
+    const tLat = this.route.target?.lat ?? last[1], tLon = this.route.target?.lon ?? last[0];
+    const endDist = flat(p.lat, p.lon, tLat, tLon);
+
+    if (s.distFromRouteM <= this.opts.offRouteM) { this.offCount = 0; this.index = s.index; }
+    else this.offCount++;
+
+    // Arrival: close to the end AND (nearly) all of the route done, so a loop that starts where it ends does not "arrive" at once.
+    if (!this.arrived && endDist <= this.opts.arriveM && remainingM <= this.opts.arriveM + 20) this.arrived = true;
+    const state = this.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes ? 'off' : 'on';
+    return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM };
+  }
+}
+
+/** Google polyline encoding with 6 decimals, the format Valhalla's trace_attributes takes. */
+export function encodePolyline6(shape: [number, number][]): string {
+  let out = '', pLat = 0, pLon = 0;
+  const enc = (v: number) => {
+    let n = v < 0 ? ~(v << 1) : v << 1, s = '';
+    while (n >= 0x20) { s += String.fromCharCode((0x20 | (n & 0x1f)) + 63); n >>= 5; }
+    return s + String.fromCharCode(n + 63);
+  };
+  for (const [lon, lat] of shape) {
+    const la = Math.round(lat * 1e6), lo = Math.round(lon * 1e6);
+    out += enc(la - pLat) + enc(lo - pLon); pLat = la; pLon = lo;
+  }
+  return out;
+}
+
+/** Valhalla trace_attributes answer -> speed limit stretches along our shape. */
+export function mapSpeedLimits(resp: any): SpeedLimit[] {
+  const edges: any[] = resp?.edges ?? [];
+  return edges
+    .filter((e) => typeof e.speed_limit === 'number' && e.speed_limit > 0 && e.speed_limit < 255)
+    .map((e) => ({ fromIndex: e.begin_shape_index, toIndex: e.end_shape_index, kph: e.speed_limit }));
+}
+export function buildTraceRequest(shape: [number, number][]) {
+  return { encoded_polyline: encodePolyline6(shape), costing: 'auto', shape_match: 'edge_walk', filters: { attributes: ['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } };
+}

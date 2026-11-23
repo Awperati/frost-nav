@@ -1,6 +1,7 @@
 import { config } from './config';
 import { AuthError, authHeader } from './auth';
 import type { Mode, Place } from './core/intents';
+import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
 import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { correctScale, loopWaypoints } from './core/loop';
 
@@ -10,7 +11,9 @@ export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
     body: JSON.stringify(buildRouteRequest(points, mode)),
   });
   if (res.status === 401) throw new AuthError('Please log in again');
-  return mapRoute(await res.json());
+  const r = mapRoute(await res.json());
+  r.target = { lat: points[points.length - 1].lat, lon: points[points.length - 1].lon };
+  return r;
 }
 
 /** Loop of about `targetM` metres: route, measure, rescale, route again (max 3 tries). */
@@ -24,4 +27,10 @@ export async function fetchLoop(start: Place, targetM: number, headingDeg: numbe
     scale = correctScale(scale, targetM, r.distanceM);
   }
   return best!;
+}
+
+/** Speed limits along a driving route (Valhalla trace_attributes). Best effort: no data means no sign. */
+export async function fetchLimits(route: Route): Promise<SpeedLimit[]> {
+  const res = await fetch(config.trace, { method: 'POST', headers: { 'content-type': 'application/json', ...authHeader() }, body: JSON.stringify(buildTraceRequest(route.shape)) });
+  return res.ok ? mapSpeedLimits(await res.json()) : [];
 }

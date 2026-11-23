@@ -21,6 +21,14 @@
 		reverse_proxy valhalla:8002
 	}
 
+	# Speed limits along a route (same engine, same login).
+	handle /trace_attributes* {
+		forward_auth auth:8081 {
+			uri /auth/verify
+		}
+		reverse_proxy valhalla:8002
+	}
+
 	# Map tiles need one too.
 	handle_path /tiles/* {
 		forward_auth auth:8081 {

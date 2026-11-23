@@ -8,14 +8,14 @@ import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
 import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
-import { fetchLoop, fetchRoute } from './src/api';
+import { fetchLimits, fetchLoop, fetchRoute } from './src/api';
+import { RouteTracker, TRACKER_DEFAULTS, limitAt, type Progress, type SpeedLimit } from './src/core/progress';
 import { AuthError, dropSession, loadSession, logout } from './src/auth';
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
 import { followPadding, smoothHeading, usableHeading } from './src/core/camera';
 import { nextPrompt } from './src/core/guidance';
-import { distanceM } from './src/core/loop';
 import type { Route } from './src/core/valhalla';
 
 const MODES: Mode[] = ['drive', 'walk', 'run'];
@@ -46,7 +46,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         speed.current = l.coords.speed ?? 0;
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));
-        setMsg('');
+        setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
     })();
     return () => sub?.remove();
@@ -76,18 +76,40 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     fetchRoute([from, dest], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
   }, [dest, pickup, mode, pos === null]);
 
-  // Voice: speak the next maneuver at the right distance.
+  // New route: start tracking it, and (driving) fetch the speed limits along it.
+  const tracker = useRef<RouteTracker | null>(null);
+  const [prog, setProg] = useState<Progress | null>(null);
+  const [limits, setLimits] = useState<SpeedLimit[]>([]);
+  const lastReroute = useRef(0);
   useEffect(() => {
-    if (!pos || !route) return;
-    const m = route.maneuvers.find((mm) => {
-      const p = route.shape[mm.shapeStart];
-      return p && distanceM(pos, { lat: p[1], lon: p[0] }) > 8 && mm.type !== 1;
-    });
-    if (!m) return;
-    const p = route.shape[m.shapeStart];
-    const pr = nextPrompt(m, distanceM(pos, { lat: p[1], lon: p[0] }), speed.current, said.current);
-    if (pr) Speech.speak(pr.text, { language: 'en-AU' });
-  }, [pos, route]);
+    tracker.current = route ? new RouteTracker(route, TRACKER_DEFAULTS[mode]) : null;
+    setProg(null); setLimits([]);
+    if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch(() => {});
+  }, [route]);
+
+  // Each GPS fix: progress along the route, arrival, off-route rerouting, voice.
+  useEffect(() => {
+    const t = tracker.current;
+    if (!pos || !route || !t) return;
+    const p = t.update(pos);
+    setProg(p);
+    if (p.state === 'arrived') {
+      Speech.speak('You have arrived.', { language: 'en-AU' });
+      tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg('You have arrived');
+      return;
+    }
+    if (p.state === 'off' && Date.now() - lastReroute.current > 8000) {
+      lastReroute.current = Date.now();
+      const end = route.shape[route.shape.length - 1];
+      Speech.speak('Rerouting.', { language: 'en-AU' });
+      fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
+      return;
+    }
+    if (p.next) {
+      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current);
+      if (pr) Speech.speak(pr.text, { language: 'en-AU' });
+    }
+  }, [pos]);
 
   const line = route && { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: route.shape } };
 
@@ -109,9 +131,17 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       </Map>
 
       <View style={s.top}>
-        {route?.maneuvers.length ? <Text style={s.instr}>{route.maneuvers[0].text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
-        {route && <Text style={s.sub}>{(route.distanceM / 1000).toFixed(1)} km, {Math.round(route.timeS / 60)} min</Text>}
+        {route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
+        {route && prog?.state === 'off' && <Text style={s.sub}>Off route, finding a new one</Text>}
       </View>
+
+      {mode === 'drive' && route && (
+        <View style={s.limit}>
+          <Text style={s.limitNum}>{prog ? limitAt(limits, prog.index) ?? '--' : '--'}</Text>
+          <Text style={s.limitSub}>{Math.round(speed.current * 3.6)} km/h</Text>
+        </View>
+      )}
 
       <View style={s.bottom}>
         <View style={s.row}>
@@ -150,6 +180,9 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: c.iceDeep },
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
+  limit: { position: 'absolute', right: space.pad, bottom: 250, width: 72, height: 72, borderRadius: 36, backgroundColor: c.ice, borderColor: c.error, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
+  limitNum: { color: c.navy, fontSize: 24, fontWeight: '800' },
+  limitSub: { color: c.navy, fontSize: 10, marginTop: -2 },
   credit: { color: c.placeholder, fontSize: 11, textAlign: 'center' },
 });
 
@@ -159,3 +192,5 @@ export default function App() {
   if (state === 'loading') return <View style={{ flex: 1, backgroundColor: c.navy }} />;
   return state === 'in' ? <Main onLoggedOut={() => setState('out')} /> : <LoginScreen onDone={() => setState('in')} />;
 }
+
+function fmtDist(m: number): string { return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`; }
