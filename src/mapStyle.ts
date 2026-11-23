@@ -20,8 +20,8 @@ export function navyStyle(tileUrl: string, glyphsUrl?: string) {
       { id: 'park', type: 'fill', source: 'osm', 'source-layer': 'park', paint: { 'fill-color': '#0f2c3a' } },
       { id: 'water', type: 'fill', source: 'osm', 'source-layer': 'water', paint: { 'fill-color': '#06121c' } },
       road('minor', ['minor', 'service', 'path', 'track'], c.panel, ['interpolate', ['linear'], ['zoom'], 12, 0.5, 18, 5]),
-      road('major', ['secondary', 'tertiary'], '#2a5a80', ['interpolate', ['linear'], ['zoom'], 10, 0.8, 18, 9]),
-      road('trunk', ['motorway', 'trunk', 'primary'], c.iceDeep, ['interpolate', ['linear'], ['zoom'], 8, 0.8, 18, 12]),
+      road('major', ['secondary', 'tertiary'], '#26506f', ['interpolate', ['linear'], ['zoom'], 10, 0.8, 18, 9]),
+      road('trunk', ['motorway', 'trunk', 'primary'], '#4a7898', ['interpolate', ['linear'], ['zoom'], 8, 0.8, 18, 12]),
       {
         id: 'buildings', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 14,
         paint: { 'fill-extrusion-color': c.panel, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-opacity': 0.85 },
@@ -31,5 +31,8 @@ export function navyStyle(tileUrl: string, glyphsUrl?: string) {
 }
 
 /** The route line colour and camera defaults used by the live view. */
-export const ROUTE_COLOR = c.iceLine;
+// Only the route uses the bright ice blue. Roads stay in muted steel blues so the route is never lost against a motorway.
+export const ROUTE_COLOR = '#c4ecff';
+export const ROUTE_GLOW = c.iceDeep;
+export const ROAD_COLORS = ['#26506f', '#4a7898', c.panel] as const;
 export const FOLLOW = { pitch: 45, zoom: { drive: 16.5, walk: 18, run: 17.5 } } as const;

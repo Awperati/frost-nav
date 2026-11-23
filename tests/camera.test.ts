@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { angleDiff, followPadding, norm360, smoothHeading, usableHeading, FOLLOW_PITCH } from '../src/core/camera';
-import { FOLLOW, navyStyle } from '../src/mapStyle';
+import { FOLLOW, ROAD_COLORS, ROUTE_COLOR, navyStyle } from '../src/mapStyle';
 
 describe('follow camera', () => {
   it('pitch is 45 degrees, not top-down', () => { expect(FOLLOW_PITCH).toBe(45); expect(FOLLOW.pitch).toBe(45); });
@@ -17,5 +17,6 @@ describe('map style', () => {
   const st: any = navyStyle('http://x/{z}/{x}/{y}.pbf');
   it('background is the Frost navy', () => expect(st.layers[0].paint['background-color']).toBe('#0a1a28'));
   it('credits OSM', () => expect(st.sources.osm.attribution).toContain('OpenStreetMap'));
+  it('no road is drawn in the route colour', () => { expect(ROAD_COLORS).not.toContain(ROUTE_COLOR); const lines = st.layers.filter((l: any) => l.type === 'line'); expect(lines.every((l: any) => l.paint['line-color'] !== ROUTE_COLOR)).toBe(true); });
   it('has 3D buildings for the tilted view', () => expect(st.layers.some((l: any) => l.type === 'fill-extrusion')).toBe(true));
 });

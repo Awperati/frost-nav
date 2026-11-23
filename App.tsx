@@ -6,7 +6,7 @@ import * as Speech from 'expo-speech';
 import * as Linking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
-import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, navyStyle } from './src/mapStyle';
+import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute } from './src/api';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
@@ -127,8 +127,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
         {line && (
           <GeoJSONSource id="route" data={line}>
-            <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 12 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
-            <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 7 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer id="route-glow" type="line" paint={{ 'line-color': ROUTE_GLOW, 'line-width': 26, 'line-blur': 10, 'line-opacity': 0.45 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 15 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 9 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
           </GeoJSONSource>
         )}
         {shown && (
