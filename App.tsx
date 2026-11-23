@@ -123,7 +123,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
         <View style={s.row}>
           {LOOPS.map((d) => (
-            <Pressable key={d} disabled={!pos} onPress={() => pos && fetchLoop(pos, d, heading, mode === 'drive' ? 'run' : mode).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail)} style={s.chip}>
+            <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail); }} style={s.chip}>
               <Text style={s.chipText}>{d / 1000} km loop</Text>
             </Pressable>
           ))}
