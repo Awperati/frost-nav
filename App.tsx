@@ -1,0 +1,161 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
+import * as Location from 'expo-location';
+import * as Speech from 'expo-speech';
+import * as Linking from 'expo-linking';
+import * as Clipboard from 'expo-clipboard';
+import { c, radius, space } from './src/theme';
+import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, navyStyle } from './src/mapStyle';
+import { config } from './src/config';
+import { fetchLoop, fetchRoute } from './src/api';
+import { AuthError, dropSession, loadSession, logout } from './src/auth';
+import LoginScreen from './src/LoginScreen';
+import { parseFlashLink } from './src/core/flash';
+import { parseIncoming, type Mode, type Place } from './src/core/intents';
+import { followPadding, smoothHeading, usableHeading } from './src/core/camera';
+import { nextPrompt } from './src/core/guidance';
+import { distanceM } from './src/core/loop';
+import type { Route } from './src/core/valhalla';
+
+const MODES: Mode[] = ['drive', 'walk', 'run'];
+const LOOPS = [3000, 5000, 10000];
+
+function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
+  const fail = (e: unknown) => { if (e instanceof AuthError) { dropSession().then(onLoggedOut); } setMsg(String((e as Error).message)); };
+  const { height } = useWindowDimensions();
+  const [mode, setMode] = useState<Mode>('drive');
+  const [pos, setPos] = useState<Place | null>(null);
+  const [heading, setHeading] = useState(0);
+  const [route, setRoute] = useState<Route | null>(null);
+  const [msg, setMsg] = useState('Waiting for GPS');
+  const [dest, setDest] = useState<Place | null>(null);
+  const [pickup, setPickup] = useState<Place | null>(null); // set by a Flash link: route starts here, not at the GPS fix
+  const said = useRef(new Set<string>());
+  const speed = useRef(0);
+
+  const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
+
+  // GPS: position, smoothed heading, speed.
+  useEffect(() => {
+    let sub: Location.LocationSubscription | undefined;
+    (async () => {
+      const ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted';
+      if (!ok) return setMsg('Location permission is needed');
+      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 2 }, (l) => {
+        speed.current = l.coords.speed ?? 0;
+        setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
+        setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));
+        setMsg('');
+      });
+    })();
+    return () => sub?.remove();
+  }, []);
+
+  // Incoming links: geo:, google.navigation:, shares and the Flash pickup -> drop-off link.
+  useEffect(() => {
+    const handle = async (url: string | null) => {
+      if (!url) return;
+      try {
+        const flash = parseFlashLink(url);
+        if (flash) { setMode(flash.mode); setPickup(flash.pickup); setDest(flash.dropoff); return; }
+        const req = parseIncoming(url);
+        if (req?.dest) { setMode(req.mode); setPickup(null); setDest(req.dest); }
+        else if (req?.query) setMsg('Address search needs the search server (not set up yet)');
+      } catch (e) { fail(e); }
+    };
+    Linking.getInitialURL().then(handle);
+    const s = Linking.addEventListener('url', (e) => handle(e.url));
+    return () => s.remove();
+  }, []);
+
+  // Route to a destination whenever we have both ends.
+  useEffect(() => {
+    const from = pickup ?? pos;
+    if (!from || !dest) return;
+    fetchRoute([from, dest], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
+  }, [dest, pickup, mode, pos === null]);
+
+  // Voice: speak the next maneuver at the right distance.
+  useEffect(() => {
+    if (!pos || !route) return;
+    const m = route.maneuvers.find((mm) => {
+      const p = route.shape[mm.shapeStart];
+      return p && distanceM(pos, { lat: p[1], lon: p[0] }) > 8 && mm.type !== 1;
+    });
+    if (!m) return;
+    const p = route.shape[m.shapeStart];
+    const pr = nextPrompt(m, distanceM(pos, { lat: p[1], lon: p[0] }), speed.current, said.current);
+    if (pr) Speech.speak(pr.text, { language: 'en-AU' });
+  }, [pos, route]);
+
+  const line = route && { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: route.shape } };
+
+  return (
+    <View style={s.root}>
+      <Map style={s.map} mapStyle={style} attribution={false} logo={false}>
+        {pos && <Camera center={[pos.lon, pos.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
+        {line && (
+          <GeoJSONSource id="route" data={line}>
+            <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 12 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 7 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+          </GeoJSONSource>
+        )}
+        {pos && (
+          <GeoJSONSource id="me" data={{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [pos.lon, pos.lat] } }}>
+            <Layer id="me-dot" type="circle" paint={{ 'circle-radius': 9, 'circle-color': c.ice, 'circle-stroke-color': c.iceDeep, 'circle-stroke-width': 4, 'circle-pitch-alignment': 'map' }} />
+          </GeoJSONSource>
+        )}
+      </Map>
+
+      <View style={s.top}>
+        {route?.maneuvers.length ? <Text style={s.instr}>{route.maneuvers[0].text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        {route && <Text style={s.sub}>{(route.distanceM / 1000).toFixed(1)} km, {Math.round(route.timeS / 60)} min</Text>}
+      </View>
+
+      <View style={s.bottom}>
+        <View style={s.row}>
+          {MODES.map((m) => (
+            <Pressable key={m} onPress={() => setMode(m)} style={[s.chip, mode === m && s.chipOn]}>
+              <Text style={[s.chipText, mode === m && s.chipTextOn]}>{m}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={s.row}>
+          {LOOPS.map((d) => (
+            <Pressable key={d} disabled={!pos} onPress={() => pos && fetchLoop(pos, d, heading, mode === 'drive' ? 'run' : mode).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail)} style={s.chip}>
+              <Text style={s.chipText}>{d / 1000} km loop</Text>
+            </Pressable>
+          ))}
+          <Pressable onPress={() => logout().then(onLoggedOut)} style={s.chip}><Text style={s.chipText}>Sign out</Text></Pressable>
+          <Pressable onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+            <Text style={s.chipText}>Paste place</Text>
+          </Pressable>
+        </View>
+        <Text style={s.credit}>{OSM_CREDIT}</Text>
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: c.navy },
+  map: { flex: 1 },
+  top: { position: 'absolute', top: 48, left: space.pad, right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
+  instr: { color: c.ice, fontSize: 20, fontWeight: '700' },
+  sub: { color: c.muted, fontSize: 14, marginTop: 4 },
+  bottom: { position: 'absolute', bottom: 24, left: space.pad, right: space.pad, gap: space.choiceGap },
+  row: { flexDirection: 'row', gap: space.choiceGap, flexWrap: 'wrap' },
+  chip: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 16 },
+  chipOn: { backgroundColor: c.iceDeep },
+  chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
+  chipTextOn: { color: c.navy },
+  credit: { color: c.placeholder, fontSize: 11, textAlign: 'center' },
+});
+
+export default function App() {
+  const [state, setState] = useState<'loading' | 'out' | 'in'>('loading');
+  useEffect(() => { loadSession().then((x) => setState(x ? 'in' : 'out')); }, []);
+  if (state === 'loading') return <View style={{ flex: 1, backgroundColor: c.navy }} />;
+  return state === 'in' ? <Main onLoggedOut={() => setState('out')} /> : <LoginScreen onDone={() => setState('in')} />;
+}

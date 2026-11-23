@@ -1,0 +1,35 @@
+# Frost Nav server stack. One public entry (Caddy on 127.0.0.1:${PORT}); everything else lives on the Docker network only.
+# Paths come from .env (see env.example). On the Pi everything sits under /mnt/TOURO_S/frost-nav, nothing on the SD card.
+name: frost-nav
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    ports: ["127.0.0.1:${PORT:-8799}:80"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on: [auth, valhalla, martin]
+  auth:
+    build: ./auth
+    restart: unless-stopped
+    mem_limit: 128m
+    user: "1000:1000"
+    volumes: ["${AUTH_DIR:?set AUTH_DIR}:/data"]
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    restart: unless-stopped
+    mem_limit: 1200m
+    volumes: ["${VALHALLA_DIR:?set VALHALLA_DIR}:/custom_files"]
+    environment:
+      use_tiles_ignore_pbf: "True"   # serve the tiles already built on the PC; never rebuild on the Pi
+      force_rebuild: "False"
+      build_elevation: "False"
+      build_admins: "False"
+      build_time_zones: "False"
+      serve_tiles: "True"
+  martin:
+    image: ghcr.io/maplibre/martin:latest
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["/data/${TILES_FILE:?set TILES_FILE}"]
+    volumes: ["${TILES_DIR:?set TILES_DIR}:/data:ro"]

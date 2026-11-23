@@ -1,0 +1,35 @@
+{
+	auto_https off          # TLS ends at Cloudflare; Caddy only listens on 127.0.0.1 behind the tunnel
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	# Login endpoints (public by design: they need the password and the authenticator code).
+	handle /auth/* {
+		reverse_proxy auth:8081 {
+			header_up X-Client-IP {http.request.header.CF-Connecting-IP}
+		}
+	}
+
+	# Routing needs a valid login token.
+	handle /route* {
+		forward_auth auth:8081 {
+			uri /auth/verify
+		}
+		reverse_proxy valhalla:8002
+	}
+
+	# Map tiles need one too.
+	handle_path /tiles/* {
+		forward_auth auth:8081 {
+			uri /auth/verify
+		}
+		reverse_proxy martin:3000
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}

@@ -7,3 +7,9 @@ ios/
 *.jks
 *.keystore
 .env*
+server/data/
+build-debug.log
+server/.env
+server/auth-data/
+server/valhalla/
+server/au/
