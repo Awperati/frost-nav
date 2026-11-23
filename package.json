@@ -1,0 +1,14 @@
+{
+  "name": "frost-nav",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Frost Nav: open-data navigation for driving, walking and running. Maps (c) OpenStreetMap contributors.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

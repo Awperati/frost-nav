@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.log
+.expo/
+android/
+ios/
+*.jks
+*.keystore
+.env*

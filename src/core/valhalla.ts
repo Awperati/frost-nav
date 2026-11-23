@@ -1,0 +1,54 @@
+// Builds Valhalla /route requests and maps the answer to our own shape. Open engine, OSM data only.
+import type { Mode, Place } from './intents';
+
+export const COSTING: Record<Mode, 'auto' | 'pedestrian'> = { drive: 'auto', walk: 'pedestrian', run: 'pedestrian' };
+
+export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
+  if (points.length < 2) throw new Error('a route needs at least two points');
+  const req: Record<string, unknown> = {
+    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through' })),
+    costing: COSTING[mode],
+    directions_options: { units: 'kilometers', language: lang },
+  };
+  if (mode === 'run') req.costing_options = { pedestrian: { walking_speed: 9, use_hills: 0.3, walkway_factor: 0.9 } };
+  return req;
+}
+
+export interface Maneuver { text: string; verbal?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
+export interface Route { distanceM: number; timeS: number; shape: [number, number][]; maneuvers: Maneuver[] }
+
+/** Valhalla encodes shapes as polyline with 6 decimals; returns [lon, lat] pairs for MapLibre. */
+export function decodePolyline6(str: string): [number, number][] {
+  const out: [number, number][] = [];
+  let i = 0, lat = 0, lon = 0;
+  while (i < str.length) {
+    for (const axis of [0, 1]) {
+      let shift = 0, result = 0, b: number;
+      do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32);
+      const d = result & 1 ? ~(result >> 1) : result >> 1;
+      if (axis === 0) lat += d; else lon += d;
+    }
+    out.push([lon / 1e6, lat / 1e6]);
+  }
+  return out;
+}
+
+export function mapRoute(resp: any): Route {
+  const trip = resp?.trip;
+  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new Error(resp?.error ?? 'no route found');
+  const shape: [number, number][] = [];
+  const maneuvers: Maneuver[] = [];
+  for (const leg of trip.legs) {
+    const offset = shape.length ? shape.length - 1 : 0;
+    const pts = decodePolyline6(leg.shape);
+    shape.push(...(offset ? pts.slice(1) : pts));
+    for (const m of leg.maneuvers ?? []) {
+      maneuvers.push({
+        text: m.instruction, verbal: m.verbal_pre_transition_instruction ?? m.verbal_succinct_transition_instruction,
+        type: m.type, lengthM: Math.round(m.length * 1000), timeS: Math.round(m.time),
+        shapeStart: m.begin_shape_index + offset, shapeEnd: m.end_shape_index + offset,
+      });
+    }
+  }
+  return { distanceM: Math.round(trip.summary.length * 1000), timeS: Math.round(trip.summary.time), shape, maneuvers };
+}
