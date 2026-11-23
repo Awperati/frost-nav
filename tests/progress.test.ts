@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RouteTracker, TRACKER_DEFAULTS, buildTraceRequest, cumulative, encodePolyline6, limitAt, mapSpeedLimits, snap } from '../src/core/progress';
+import { overLimit, RouteTracker, TRACKER_DEFAULTS, buildTraceRequest, cumulative, encodePolyline6, limitAt, mapSpeedLimits, snap } from '../src/core/progress';
 import { decodePolyline6, type Route } from '../src/core/valhalla';
 import { destination } from '../src/core/loop';
 
@@ -83,4 +83,22 @@ describe('speed limits and polyline', () => {
   });
   it('limitAt picks the stretch', () => { const l = [{ fromIndex: 0, toIndex: 4, kph: 60 }, { fromIndex: 4, toIndex: 9, kph: 80 }]; expect(limitAt(l, 2)).toBe(60); expect(limitAt(l, 4)).toBe(80); expect(limitAt(l, 12)).toBeNull(); });
   it('builds a trace request', () => { const r: any = buildTraceRequest(shape); expect(r.shape_match).toBe('edge_walk'); expect(r.filters.attributes).toContain('edge.speed_limit'); });
+});
+
+describe('puck snapping and limit warning', () => {
+  it('snapped point lies on the route line', () => {
+    const t = new RouteTracker(route, TRACKER_DEFAULTS.drive);
+    const p = t.update(at(450, 20));
+    const back = snap(shape, cumulative(shape), p.snapped, 0);
+    expect(back.distFromRouteM).toBeLessThan(0.5);
+    expect(back.alongM).toBeCloseTo(450, -1);
+  });
+  it('moves the dot at most the side distance', () => {
+    const t = new RouteTracker(route, TRACKER_DEFAULTS.drive);
+    const raw = at(450, 20); const p = t.update(raw);
+    const moved = Math.hypot((p.snapped.lat - raw.lat) * 111320, (p.snapped.lon - raw.lon) * 111320 * Math.cos(raw.lat * Math.PI / 180));
+    expect(moved).toBeCloseTo(20, 0);
+  });
+  it('over the limit only by more than 1 km/h', () => { expect(overLimit(61, 60)).toBe(false); expect(overLimit(62, 60)).toBe(true); expect(overLimit(40, 60)).toBe(false); });
+  it('no limit data is never over', () => expect(overLimit(200, null)).toBe(false));
 });

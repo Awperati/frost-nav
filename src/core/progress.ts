@@ -12,7 +12,7 @@ function flat(aLat: number, aLon: number, bLat: number, bLon: number): number {
   return Math.hypot(x, y) * R;
 }
 
-export interface Snap { index: number; distFromRouteM: number; alongM: number }
+export interface Snap { index: number; distFromRouteM: number; alongM: number; lat: number; lon: number }
 
 export function cumulative(shape: [number, number][]): number[] {
   const cum = [0];
@@ -22,7 +22,7 @@ export function cumulative(shape: [number, number][]): number[] {
 
 /** Closest point on the polyline to p. `fromIndex` limits the search so a loop that returns to its start does not jump back. */
 export function snap(shape: [number, number][], cum: number[], p: Place, fromIndex = 0): Snap {
-  let best: Snap = { index: fromIndex, distFromRouteM: Infinity, alongM: cum[fromIndex] ?? 0 };
+  let best: Snap = { index: fromIndex, distFromRouteM: Infinity, alongM: cum[fromIndex] ?? 0, lat: p.lat, lon: p.lon };
   for (let i = Math.max(0, fromIndex); i < shape.length - 1; i++) {
     const [aLon, aLat] = shape[i], [bLon, bLat] = shape[i + 1];
     const kx = Math.cos(rad((aLat + bLat) / 2));
@@ -32,7 +32,7 @@ export function snap(shape: [number, number][], cum: number[], p: Place, fromInd
     const len2 = bx * bx + by * by;
     const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * bx + (py - ay) * by) / len2));
     const d = Math.hypot(px - (ax + t * bx), py - (ay + t * by));
-    if (d < best.distFromRouteM) best = { index: i, distFromRouteM: d, alongM: cum[i] + t * Math.sqrt(len2) };
+    if (d < best.distFromRouteM) best = { index: i, distFromRouteM: d, alongM: cum[i] + t * Math.sqrt(len2), lat: aLat + (t * by / R) * 180 / Math.PI, lon: aLon + (t * bx / (R * kx)) * 180 / Math.PI };
   }
   return best;
 }
@@ -51,6 +51,8 @@ export interface Progress {
   distFromRouteM: number;
   next: Maneuver | null;
   distToNextM: number;
+  /** The GPS fix moved onto the route line (use this for the dot and the camera while on route). */
+  snapped: Place;
 }
 
 export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number }
@@ -78,7 +80,7 @@ export class RouteTracker {
     // Arrival: close to the end AND (nearly) all of the route done, so a loop that starts where it ends does not "arrive" at once.
     if (!this.arrived && endDist <= this.opts.arriveM && remainingM <= this.opts.arriveM + 20) this.arrived = true;
     const state = this.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes ? 'off' : 'on';
-    return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM };
+    return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, snapped: { lat: s.lat, lon: s.lon } };
   }
 }
 
@@ -106,4 +108,9 @@ export function mapSpeedLimits(resp: any): SpeedLimit[] {
 }
 export function buildTraceRequest(shape: [number, number][]) {
   return { encoded_polyline: encodePolyline6(shape), costing: 'auto', shape_match: 'edge_walk', filters: { attributes: ['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } };
+}
+
+/** Over the limit by more than 1 km/h (GPS speed jitter). No limit data means never over. */
+export function overLimit(speedKph: number, limitKph: number | null): boolean {
+  return limitKph != null && speedKph > limitKph + 1;
 }

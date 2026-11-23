@@ -9,7 +9,7 @@ import { c, radius, space } from './src/theme';
 import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute } from './src/api';
-import { RouteTracker, TRACKER_DEFAULTS, limitAt, type Progress, type SpeedLimit } from './src/core/progress';
+import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { AuthError, dropSession, loadSession, logout } from './src/auth';
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
@@ -111,20 +111,28 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     }
   }, [pos]);
 
+  const [menuOpen, setMenuOpen] = useState(false);
+  const navigating = !!route;
+  const shown = pos && navigating && prog?.state === 'on' ? prog.snapped : pos; // while on the route the dot and camera sit on the line
+  const kmh = Math.round(speed.current * 3.6);
+  const lim = prog ? limitAt(limits, prog.index) : null;
+  const over = overLimit(kmh, lim);
+  const endTrip = () => { tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
+
   const line = route && { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: route.shape } };
 
   return (
     <View style={s.root}>
       <Map style={s.map} mapStyle={style} attribution={false} logo={false}>
-        {pos && <Camera center={[pos.lon, pos.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
+        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
         {line && (
           <GeoJSONSource id="route" data={line}>
             <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 12 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
             <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 7 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
           </GeoJSONSource>
         )}
-        {pos && (
-          <GeoJSONSource id="me" data={{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [pos.lon, pos.lat] } }}>
+        {shown && (
+          <GeoJSONSource id="me" data={{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [shown.lon, shown.lat] } }}>
             <Layer id="me-dot" type="circle" paint={{ 'circle-radius': 9, 'circle-color': c.ice, 'circle-stroke-color': c.iceDeep, 'circle-stroke-width': 4, 'circle-pitch-alignment': 'map' }} />
           </GeoJSONSource>
         )}
@@ -136,32 +144,48 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {route && prog?.state === 'off' && <Text style={s.sub}>Off route, finding a new one</Text>}
       </View>
 
-      {mode === 'drive' && route && (
-        <View style={s.limit}>
-          <Text style={s.limitNum}>{prog ? limitAt(limits, prog.index) ?? '--' : '--'}</Text>
-          <Text style={s.limitSub}>{Math.round(speed.current * 3.6)} km/h</Text>
+      {mode === 'drive' && navigating && (
+        <View style={[s.limit, over && s.limitOver]}>
+          <Text style={s.limitNum}>{lim ?? '--'}</Text>
+          <Text style={[s.limitSub, over && s.limitSubOver]}>{kmh} km/h</Text>
+        </View>
+      )}
+
+      {menuOpen && (
+        <View style={s.menu}>
+          <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
+          <Pressable onPress={() => setMenuOpen(false)} style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
         </View>
       )}
 
       <View style={s.bottom}>
-        <View style={s.row}>
-          {MODES.map((m) => (
-            <Pressable key={m} onPress={() => setMode(m)} style={[s.chip, mode === m && s.chipOn]}>
-              <Text style={[s.chipText, mode === m && s.chipTextOn]}>{m}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={s.row}>
-          {LOOPS.map((d) => (
-            <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail); }} style={s.chip}>
-              <Text style={s.chipText}>{d / 1000} km loop</Text>
-            </Pressable>
-          ))}
-          <Pressable onPress={() => logout().then(onLoggedOut)} style={s.chip}><Text style={s.chipText}>Sign out</Text></Pressable>
-          <Pressable onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
-            <Text style={s.chipText}>Paste place</Text>
-          </Pressable>
-        </View>
+        {navigating ? (
+          <View style={s.row}>
+            <Pressable onPress={endTrip} style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
+            <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
+          </View>
+        ) : (
+          <>
+            <View style={s.row}>
+              {MODES.map((m) => (
+                <Pressable key={m} onPress={() => setMode(m)} style={[s.chip, mode === m && s.chipOn]}>
+                  <Text style={[s.chipText, mode === m && s.chipTextOn]}>{m}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={s.row}>
+              {LOOPS.map((d) => (
+                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail); }} style={s.chip}>
+                  <Text style={s.chipText}>{d / 1000} km loop</Text>
+                </Pressable>
+              ))}
+              <Pressable onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+                <Text style={s.chipText}>Paste place</Text>
+              </Pressable>
+              <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
+            </View>
+          </>
+        )}
         <Text style={s.credit}>{OSM_CREDIT}</Text>
       </View>
     </View>
@@ -180,9 +204,17 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: c.iceDeep },
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
-  limit: { position: 'absolute', right: space.pad, bottom: 250, width: 72, height: 72, borderRadius: 36, backgroundColor: c.ice, borderColor: c.error, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
-  limitNum: { color: c.navy, fontSize: 24, fontWeight: '800' },
-  limitSub: { color: c.navy, fontSize: 10, marginTop: -2 },
+  // Speed sign in the Frost palette: navy disc, ice-blue ring, white limit; over the limit the ring and speed turn soft red.
+  limit: { position: 'absolute', right: space.pad, bottom: 250, width: 72, height: 72, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
+  limitOver: { borderColor: c.error },
+  limitNum: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
+  limitSub: { color: c.iceLine, fontSize: 10, marginTop: -2 },
+  limitSubOver: { color: c.error, fontWeight: '700' },
+  endBtn: { backgroundColor: c.iceDeep, paddingHorizontal: 28 },
+  endText: { color: c.navy, fontSize: 16, fontWeight: '700' },
+  menu: { position: 'absolute', right: space.pad, bottom: 110, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: 6 },
+  menuItem: { paddingVertical: 12, paddingHorizontal: 20 },
+  menuText: { color: c.ice, fontSize: 16 },
   credit: { color: c.placeholder, fontSize: 11, textAlign: 'center' },
 });
 
