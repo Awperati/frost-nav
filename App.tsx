@@ -250,7 +250,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Arrival: a card with the place and trip time; it closes by itself after 8 s or on Done.
   const tripStart = useRef<number | null>(null);
   const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; place: Place | null } | null>(null);
-  useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), 8000); return () => clearTimeout(t); }, [arrivedCard]);
+  useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), arrivedCard.place?.street ? 30000 : 8000); // a numbered address stays longer: "Wrong spot? Save here" is on it return () => clearTimeout(t); }, [arrivedCard]);
   useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bottomH, setBottomH] = useState(110); // height of the bottom panel plus its margin: the speed sign and the menu sit above it, however big the text is

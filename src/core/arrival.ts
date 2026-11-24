@@ -30,10 +30,16 @@ export interface ArrivalInput {
   speedMs?: number | null;
   /** time of this fix in ms, if known */
   nowMs?: number;
+  /** a numbered address: its point is only good to a lot or two, so arriving is called later (see ArrivalDetector) */
+  lenient?: boolean;
+  /** metres you are beyond the end of the route (0 while on it) */
+  pastEndM?: number;
 }
+/** Lenient arrival: close means this fraction of arriveM along the route (not 30 m short of the end), and having driven this far past the end counts as arriving too (stopped is not needed). */
+export const LENIENT_CLOSE = 0.4, LENIENT_PAST_M = 35, LENIENT_NEAR_M = 150;
 
 export class ArrivalDetector {
-  private close = 0; private stoppedSince: number | null = null; private done = false;
+  private close = 0; private stoppedSince: number | null = null; private done = false; private lastPast = 0;
   constructor(private o: ArrivalOpts) {}
   get arrived() { return this.done; }
 
@@ -44,10 +50,16 @@ export class ArrivalDetector {
 
     // 1. Close enough: the route is nearly done (arriveM along the route) and the place is near, or you are within arriveM of the place
     //    on the last part of the route. Needs several fixes in a row so one jumpy fix cannot do it.
-    const byRoute = i.remainingM <= this.o.arriveM && i.endDistM <= this.o.arriveM * 2;
-    const byDistance = i.endDistM <= this.o.arriveM && i.remainingM <= Math.max(this.o.arriveM * 5, 150);
+    const aM = i.lenient ? this.o.arriveM * LENIENT_CLOSE : this.o.arriveM;
+    const byRoute = i.remainingM <= aM && i.endDistM <= this.o.arriveM * 2;
+    const byDistance = i.endDistM <= aM && i.remainingM <= Math.max(this.o.arriveM * 5, 150);
     this.close = farEnough && (byRoute || byDistance) ? this.close + 1 : 0;
     if (this.close >= this.o.confirmFixes) return (this.done = true);
+
+    // 1b. A numbered address: you drove on past the end of the route, still near the place and still going away from the end: the house was not where the point said, nothing more to guide.
+    const past = i.pastEndM ?? 0;
+    const awayFromEnd = past > this.lastPast; this.lastPast = past;
+    if (i.lenient && farEnough && past >= LENIENT_PAST_M && awayFromEnd && i.endDistM <= LENIENT_NEAR_M) return (this.done = true);
 
     // 2. Passed the last turn and stopped near the place (parked just past it, or on the other side of the street).
     const passed = i.remainingM <= this.o.finalApproachM && i.endDistM <= this.o.stopNearM;

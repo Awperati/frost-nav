@@ -143,7 +143,8 @@ export class RouteTracker {
     const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * (this.jumpedOff ? JUMP_HOLD : 1) * 1000);
 
     // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
-    this.arrival.step({ remainingM: rawRemainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs });
+    const pastEndM = s.alongM >= this.totalM - 1 ? flat(p.lat, p.lon, last[1], last[0]) : 0;
+    this.arrival.step({ remainingM: rawRemainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs, lenient: !!this.route.target?.street, pastEndM });
     // What the screen shows only counts down, and never faster than you can drive: GPS error moves the snapped point back and forth and sometimes a long way (reflections, a stretch with no signal), the numbers must not.
     // While the fix is off the line (not yet called off route) they stand still. Only a big disagreement (more than RESET_M) takes the raw value, as after a new route.
     const onRoute = s.distFromRouteM <= this.opts.offRouteM && !wrongWay;
