@@ -73,12 +73,14 @@ export interface Progress {
 /** offRouteSec: how long you must stay away from the route before it counts (GPS jitter and short detours do not reroute). */
 export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number; offRouteSec?: number; arrival?: ArrivalOpts; /** fastest you can move, m/s: a fix this far ahead along the route is believed at once, further needs two fixes in a row (default 45) */ maxSpeedMs?: number }
 /** You can be this far back along the route (GPS noise, a short stop) and still be on it; further back than BEHIND_M counts as going the wrong way. */
+const RESET_M = 100, JUMP_HOLD = 2.5;
 const BACK_M = 200, BEHIND_M = 80, NEAR_BACK_M = 30;
 export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30, offRouteSec: 6, arrival: ARRIVAL_DEFAULTS.drive }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.walk, maxSpeedMs: 8 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.run, maxSpeedMs: 12 } } as const;
 
 export class RouteTracker {
   route: Route; cum: number[]; opts: TrackerOpts;
   private anchor: Place | null = null; private heading: number | null = null; private onMs: number | null = null; private jumpTo: number | null = null; private along = 0; private maxAlong = 0; private offCount = 0; private offSince: number | null = null; private arrival: ArrivalDetector;
+  private suspects: { t: number; p: Place; along: number; dist: number }[] = []; private jumpedOff = false; private dipStreak = 0; private scatterM = 0; private vMax: number | null = null; private shownRemaining = Infinity; private shownT: number | null = null; private shownNext: { m: Maneuver | null; d: number } = { m: null, d: Infinity };
   constructor(route: Route, opts: TrackerOpts) {
     this.route = route; this.cum = cumulative(route.shape); this.opts = opts;
     this.arrival = new ArrivalDetector(opts.arrival ?? { arriveM: opts.arriveM, stopNearM: opts.arriveM * 2, finalApproachM: opts.arriveM * 1.3, stopSpeedMs: 1, stopHoldMs: 3000, confirmFixes: 2 });
@@ -91,7 +93,11 @@ export class RouteTracker {
     // look near where you were last (a little behind, a window ahead); only when nothing on the route is close, look along the whole rest of it (after a tunnel)
     // how far you can have got since you were last on the route: after a tunnel or a stretch on a parallel road that is a long way, between two normal fixes it is not
     const dtS = nowMs === undefined || this.onMs === null ? 15 : Math.min(120, Math.max(0.5, (nowMs - this.onMs) / 1000));
-    const windowM = 40 + (this.opts.maxSpeedMs ?? 45) * dtS;
+    // how fast you can be going: the fastest the phone has reported lately, with room to speed up (a phone that gives no speed: the mode's top speed)
+    if (speedMs != null && speedMs >= 0) this.vMax = Math.max(speedMs, (this.vMax ?? 0) * 0.98);
+    const topMs = this.opts.maxSpeedMs ?? 45, canMs = this.vMax === null || this.onMs === null ? topMs : Math.min(topMs, this.jumpedOff ? 1.5 * this.vMax + 3 : Math.max(15, 2.5 * this.vMax + 8)); // after a jump (see below) only what you could really have driven
+
+    const windowM = 40 + canMs * dtS;
     if (!this.anchor) this.anchor = p;
     else if (flat(this.anchor.lat, this.anchor.lon, p.lat, p.lon) >= HEADING_STEP_M) {
       this.heading = (Math.atan2(rad(p.lon - this.anchor.lon) * Math.cos(rad(p.lat)), rad(p.lat - this.anchor.lat)) * 180 / Math.PI + 360) % 360; this.anchor = p;
@@ -105,9 +111,9 @@ export class RouteTracker {
         if (this.jumpTo !== null && Math.abs(wide.alongM - this.jumpTo) < 150) { s = wide; this.jumpTo = null; } else this.jumpTo = wide.alongM;
       } else if (wide.distFromRouteM < s.distFromRouteM) s = wide;
     } else this.jumpTo = null;
-    const remainingM = Math.max(0, this.totalM - s.alongM);
+    const rawRemainingM = Math.max(0, this.totalM - s.alongM);
     const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
-    const distToNextM = next ? this.cum[next.shapeStart] - s.alongM : remainingM;
+    const rawToNextM = next ? this.cum[next.shapeStart] - s.alongM : rawRemainingM;
     const after = next ? this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > this.cum[next.shapeStart] + 3) ?? null : null;
     const last = this.route.shape[this.route.shape.length - 1];
     const tLat = this.route.target?.lat ?? last[1], tLon = this.route.target?.lon ?? last[0];
@@ -115,13 +121,37 @@ export class RouteTracker {
 
     // going back along the route (a U-turn where you were told to carry on) is as wrong as leaving it
     const wrongWay = s.distFromRouteM <= this.opts.offRouteM && s.alongM < this.maxAlong - BEHIND_M;
-    if (s.distFromRouteM <= this.opts.offRouteM && !wrongWay) { this.offCount = 0; this.offSince = null; this.along = s.alongM; if (nowMs !== undefined) this.onMs = nowMs; this.maxAlong = Math.max(this.maxAlong, s.alongM); }
+    if (s.distFromRouteM <= this.opts.offRouteM && !wrongWay) { this.scatterM += 0.15 * (s.distFromRouteM - this.scatterM); this.offCount = 0; this.offSince = null; this.along = s.alongM; if (nowMs !== undefined) this.onMs = nowMs; this.maxAlong = Math.max(this.maxAlong, s.alongM); }
     else { this.offCount++; if (this.offSince === null && nowMs !== undefined) this.offSince = nowMs; }
-    const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * 1000);
+    // A real wrong turn is told apart from GPS error early: several fixes in a row well off the line, moving away from it, while the way along the route hardly advances.
+    // GPS error alone does not do that (it jumps about but does not keep going away), and an urban-canyon offset keeps moving along the road at a steady distance.
+    const fastM = this.opts.offRouteM * 0.6;
+    // (a fix much further off than you could have driven since the last good one is a jump, not a turn: reflections between tall buildings. It gets longer to come back, and no early call.)
+    if (nowMs !== undefined && s.distFromRouteM >= fastM) { if (this.onMs !== null && s.distFromRouteM > 90 + Math.max(speedMs ?? 0, 5) * Math.max(1, (nowMs - this.onMs) / 1000)) this.jumpedOff = true; this.suspects.push({ t: nowMs, p, along: s.alongM, dist: s.distFromRouteM }); this.dipStreak = 0; if (this.suspects.length > 8) this.suspects.shift(); } else if (++this.dipStreak >= 3) { this.suspects = []; this.jumpedOff = false; }
+    let fastOff = false;
+    // (fixes pulled back near the line by jitter do not end the streak, three in a row do)
+    if (this.suspects.length >= 3 && this.suspects[this.suspects.length - 1].t === nowMs) {
+      const a = this.suspects[0], b = this.suspects[this.suspects.length - 1], moved = flat(a.p.lat, a.p.lon, b.p.lat, b.p.lon);
+      // (the fast call is only made when the GPS has been clean: with a scatter of 20 m a fix 35 m out means nothing, the slower rule handles that)
+      // moving away from the line, not jumping (a jump is flagged below), with the way along the route hardly advancing
+      fastOff = b.t - a.t >= 2000 && !this.jumpedOff && b.dist >= Math.max(fastM + 5, 3 * this.scatterM + this.opts.offRouteM * 0.3) && b.dist - a.dist >= this.opts.offRouteM * 0.16 && moved >= this.opts.offRouteM * 0.5 && b.along - a.along < 0.35 * moved;
+    }
+    const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * (this.jumpedOff ? JUMP_HOLD : 1) * 1000);
 
     // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
-    this.arrival.step({ remainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs });
-    const state = this.arrival.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes && longEnough ? 'off' : 'on';
+    this.arrival.step({ remainingM: rawRemainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs });
+    // What the screen shows only counts down, and never faster than you can drive: GPS error moves the snapped point back and forth and sometimes a long way (reflections, a stretch with no signal), the numbers must not.
+    // While the fix is off the line (not yet called off route) they stand still. Only a big disagreement (more than RESET_M) takes the raw value, as after a new route.
+    const onRoute = s.distFromRouteM <= this.opts.offRouteM && !wrongWay;
+    let remainingM = rawRemainingM, distToNextM = rawToNextM;
+    if (onRoute) {
+      const dt = nowMs === undefined || this.shownT === null ? 15 : Math.max(0.5, (nowMs - this.shownT) / 1000), cap = Math.max(speedMs ?? 0, 3) * 1.5 * dt + 15;
+      const down = (shown: number, raw: number) => (raw > shown + RESET_M || !isFinite(shown) ? raw : Math.max(shown - cap, Math.min(shown, raw)));
+      remainingM = down(this.shownRemaining, rawRemainingM); this.shownRemaining = remainingM;
+      distToNextM = this.shownNext.m === next ? down(this.shownNext.d, rawToNextM) : rawToNextM; this.shownNext = { m: next, d: distToNextM };
+      if (nowMs !== undefined) this.shownT = nowMs;
+    } else if (isFinite(this.shownRemaining)) { remainingM = this.shownRemaining; if (this.shownNext.m === next) distToNextM = this.shownNext.d; }
+    const state = this.arrival.arrived ? 'arrived' : (this.offCount >= this.opts.offRouteFixes && longEnough) || fastOff ? 'off' : 'on';
     return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, then: next && after ? { m: after, gapM: this.cum[after.shapeStart] - this.cum[next.shapeStart] } : null, snapped: { lat: s.lat, lon: s.lon } };
   }
 }

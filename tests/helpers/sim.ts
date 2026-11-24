@@ -41,12 +41,15 @@ export interface TraceOpts {
   dropouts?: { fromM: number; toM: number }[];   // no fixes while truth is in this stretch (tunnel)
   wrongTurn?: { atM: number; lengthM: number };  // leave the route sideways here and carry on in a straight line
   uTurn?: { atM: number; backM: number };        // turn round here and go back along the route
+  jitterM?: { minM: number; maxM: number };      // every fix is this far from the truth (uniform between), in a random direction, on top of noiseM
+  canyon?: { atM: number; offsetM: number; fixes: number };  // urban canyon: when reaching atM, the next `fixes` reported fixes are all offsetM to the side (reflections)
   everyS?: number;            // the phone reports only every Nth second (battery saver); the car still moves every second
   seed?: number;
 }
 /** One fix per second. Stops when the route is finished or after the wrong turn / U-turn has gone on long enough. */
 export function makeTrace(line: Line, o: TraceOpts): Fix[] {
   const rand = rng(o.seed ?? 1), out: Fix[] = [];
+  let canyonLeft = -1;
   let s = 0, t = 0, stopLeft = 0, doneStops = new Set<number>(), mode: 'route' | 'wrong' | 'back' = 'route', wrongStart: (Pt & { bearing: number }) | null = null, wrongDist = 0, backLeft = 0;
   while (t < 4 * 3600) {
     let v = o.speed;
@@ -71,7 +74,12 @@ export function makeTrace(line: Line, o: TraceOpts): Fix[] {
     t++;
     const inDrop = (o.dropouts ?? []).some((d) => s >= d.fromM && s <= d.toM);
     const report = !o.everyS || t % o.everyS === 0;
-    if (!inDrop && report) out.push(fixFor(t, truth, v, s, o, rand, out.length));
+    if (!inDrop && report) {
+      const fx = fixFor(t, truth, v, s, o, rand, out.length);
+      if (o.canyon && canyonLeft < 0 && s >= o.canyon.atM) canyonLeft = o.canyon.fixes;
+      if (o.canyon && canyonLeft > 0) { const b = rad(line.at(s).bearing + 90); fx.p = offset(fx.p, Math.sin(b) * o.canyon.offsetM, Math.cos(b) * o.canyon.offsetM); canyonLeft--; }
+      out.push(fx);
+    }
     if (mode === 'route' && s >= line.total + 5) { for (let k = 1; k <= 20; k++) if (!o.everyS || (t + k) % o.everyS === 0) out.push(fixFor(t + k, line.at(line.total), 0, line.total, o, rand, out.length)); break; } // parked at the end, the phone keeps reporting
   }
   return out;
@@ -80,6 +88,7 @@ function fixFor(tSec: number, truth: Pt, v: number, s: number, o: TraceOpts, ran
   const sd = o.noiseM ?? 0;
   let e = gauss(rand) * sd, nn = gauss(rand) * sd;
   if (o.outlierEvery && n > 0 && n % o.outlierEvery === 0) { const d = 30 + rand() * 30, a = rand() * 2 * Math.PI; e += Math.sin(a) * d; nn += Math.cos(a) * d; }
+  if (o.jitterM) { const d = o.jitterM.minM + rand() * (o.jitterM.maxM - o.jitterM.minM), a = rand() * 2 * Math.PI; e += Math.sin(a) * d; nn += Math.cos(a) * d; }
   return { t: 1_700_000_000_000 + tSec * 1000, p: offset(truth, e, nn), speed: Math.max(0, v + gauss(rand) * (sd ? 0.3 : 0)), truthS: s, truth };
 }
 
@@ -87,17 +96,19 @@ export interface Spoken { t: number; at: string; text: string; maneuverIdx: numb
 export interface SimResult {
   spoken: Spoken[]; reroutes: { t: number; truthS: number; awayM: number }[]; arrived: { t: number; truthS: number; endDistM: number } | null;
   falseOff: number; maxJumpM: number; fixes: number; alongs: number[];
+  /** what the screen shows on every fix: km left and the distance to the next turn (and which turn) */
+  remaining: number[]; toNext: { idx: number; m: number }[];
 }
 /** Run the app's per-fix logic over a trace. Stops at the first reroute (the sim then has a new route; the tests look at the timing). */
 export function runApp(line: Line, mode: Mode, trace: Fix[]): SimResult {
   const tracker = new RouteTracker(line.route, TRACKER_DEFAULTS[mode]);
   const gate = new RerouteGate(); const said = new Set<string>();
-  const res: SimResult = { spoken: [], reroutes: [], arrived: null, falseOff: 0, maxJumpM: 0, fixes: trace.length, alongs: [] };
+  const res: SimResult = { spoken: [], reroutes: [], arrived: null, falseOff: 0, maxJumpM: 0, fixes: trace.length, alongs: [], remaining: [], toNext: [] };
   const man = line.route.maneuvers;
   let lastAlong: number | null = null; const wasOffTruth = (f: Fix) => metresBetween(f.truth, line.at(f.truthS)) > 5;
   for (const f of trace) {
     const p = tracker.update(f.p, f.t, f.speed);
-    res.alongs.push(p.alongM);
+    res.alongs.push(p.alongM); res.remaining.push(p.remainingM); res.toNext.push({ idx: p.next ? line.route.maneuvers.indexOf(p.next) : -1, m: p.distToNextM });
     if (lastAlong !== null) res.maxJumpM = Math.max(res.maxJumpM, Math.abs(p.alongM - lastAlong));
     lastAlong = p.alongM;
     if (p.state === 'arrived') { const end = line.route.shape[line.route.shape.length - 1]; res.arrived = { t: f.t, truthS: f.truthS, endDistM: metresBetween(f.truth, { lat: end[1], lon: end[0] }) }; return res; }

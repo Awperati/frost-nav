@@ -20,6 +20,10 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   const key = (a: string) => `${m.shapeStart}:${a}`;
   const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : null;
   if (!at || said.has(key(at))) return null;
+  // turns are called in route order: once a later turn has had its "near" or "now", this one is behind you (GPS error near a corner can flip the next turn back for a fix)
+  for (const k of said) { const [ss, band] = k.split(':'); if (Number(ss) > m.shapeStart && (band === 'near' || band === 'now')) return null; }
+  // GPS error can push the distance back out of a band it already left ("now" then "near" again): the later prompts count as the earlier ones said
+  if ((['far', 'near', 'now'] as const).slice(['far', 'near', 'now'].indexOf(at) + 1).some((later) => said.has(key(later)))) return null;
   // a turn that is only just ahead gets the one short "now" prompt, not "near" and then "now" a second later
   if (at === 'near' && distToM <= d.now * 2 && !(m.type >= 4 && m.type <= 6)) {
     said.add(key(at));
