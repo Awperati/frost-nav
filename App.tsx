@@ -237,7 +237,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       gate.current.start();
       const end = route.shape[route.shape.length - 1];
       say('Rerouting.', true);
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode)
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, dest ?? { lat: end[1], lon: end[0] }], mode)
         .then((r) => { gate.current.done(Date.now(), true); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
         .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();

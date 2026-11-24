@@ -33,7 +33,7 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   }
   said.add(key(at));
   if (close && at !== 'now') said.add(`${then!.m.shapeStart}:far`); // its "near" still comes (with its own "then" if another turn follows)
-  if (at === 'now') return { at, text: m.text };
+  if (at === 'now') return { at, text: isArrive(m) ? 'Your destination is ahead.' : m.text }; // 'You have arrived' is said at the real arrival, which a numbered address reaches later (within 12 m)
   if (isArrive(m)) return { at, text: `Your destination is in ${roundDist(distToM)}` }; // "You have arrived" only at the real arrival
   return { at, text: at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text };
 }

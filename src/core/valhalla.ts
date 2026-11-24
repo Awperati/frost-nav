@@ -9,7 +9,7 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   const req: Record<string, unknown> = {
     // A numbered address on foot: end on a street, not on the footpath or trail that happens to be nearer the property point (49 Bridge Road, Mackay: the Bluewater Trail is 22 m away, Bridge Road 34 m).
     // Tried on a local Valhalla 3.5.1: this filter moves that walk end onto Bridge Road, and a "street" name on the location changes nothing, so no name is sent.
-    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === points.length - 1 && p.street && COSTING[mode] === 'pedestrian' ? { search_filter: { min_road_class: 'residential' } } : {}) })),
+    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === 0 && typeof p.heading === 'number' && Number.isFinite(p.heading) ? { heading: Math.round(((p.heading % 360) + 360) % 360), heading_tolerance: 60 } : {}), ...(i === points.length - 1 && p.street && COSTING[mode] === 'pedestrian' ? { search_filter: { min_road_class: 'residential' } } : {}) })),
     costing: COSTING[mode],
     directions_options: { units: 'kilometers', language: lang },
   };

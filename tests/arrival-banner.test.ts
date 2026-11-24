@@ -36,7 +36,7 @@ describe('the banner says "arrived" only at the real arrival', () => {
   it('the voice does not say "you have arrived" 400 m or 150 m out', () => {
     const far = nextPrompt(arrive(), 400, 14, new Set()); expect(far).toEqual({ at: 'far', text: 'Your destination is in 400 metres' });
     const near = nextPrompt(arrive(), 140, 14, new Set()); expect(near).toEqual({ at: 'near', text: 'Your destination is in 140 metres' });
-    expect(nextPrompt(arrive(), 20, 14, new Set())).toEqual({ at: 'now', text: 'You have arrived at your destination.' });
+    expect(nextPrompt(arrive(), 20, 14, new Set())).toEqual({ at: 'now', text: 'Your destination is ahead.' });
   });
   it('is on the screen', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
