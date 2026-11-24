@@ -8,15 +8,27 @@ export function promptDistances(speedMs: number): { far: number; near: number; n
   if (speedMs > 6) return { far: 400, near: 150, now: 25 };
   return { far: 80, near: 40, now: 12 };
 }
-export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: Set<string>): Prompt | null {
+/** The turn after this one counts as close when it comes within this many metres of it: driving 150, on foot 40. */
+export const closeGapM = (speedMs: number) => (speedMs > 6 ? 150 : 40);
+/** Our own wording of the turn without Valhalla's own ". Then ..." tail and the full stop. */
+const bare = (s: string) => s.replace(/[.!]?\s*Then\b.*$/i, '').replace(/[.!]\s*$/, '');
+export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: Set<string>, then?: { m: Maneuver; gapM: number } | null): Prompt | null {
   const d = promptDistances(speedMs);
-  const text = m.verbal ?? m.text;
+  const close = !!then && then.gapM <= closeGapM(speedMs);
+  // two turns close together are called as one: "Turn left, then turn right"; the second turn's own far prompt is then not needed
+  const text = close ? `${bare(m.verbal ?? m.text)}, then ${lower(bare(then!.m.verbal ?? then!.m.text))}` : (m.verbal ?? m.text);
   const key = (a: string) => `${m.shapeStart}:${a}`;
   const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : null;
   if (!at || said.has(key(at))) return null;
   // a turn that is only just ahead gets the one short "now" prompt, not "near" and then "now" a second later
-  if (at === 'near' && distToM <= d.now * 2 && !(m.type >= 4 && m.type <= 6)) { said.add(key(at)); return null; }
+  if (at === 'near' && distToM <= d.now * 2 && !(m.type >= 4 && m.type <= 6)) {
+    said.add(key(at));
+    if (!close) return null;
+    said.add(key('now')); said.add(`${then!.m.shapeStart}:far`);
+    return { at: 'now', text }; // late but close to the next turn: say both once, now
+  }
   said.add(key(at));
+  if (close && at !== 'now') said.add(`${then!.m.shapeStart}:far`); // its "near" still comes (with its own "then" if another turn follows)
   if (at === 'now') return { at, text: m.text };
   return { at, text: at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text };
 }

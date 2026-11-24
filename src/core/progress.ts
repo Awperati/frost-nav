@@ -64,6 +64,8 @@ export interface Progress {
   distFromRouteM: number;
   next: Maneuver | null;
   distToNextM: number;
+  /** The turn after next and how far it is from next: for calling two close turns as one. */
+  then: { m: Maneuver; gapM: number } | null;
   /** The GPS fix moved onto the route line (use this for the dot and the camera while on route). */
   snapped: Place;
 }
@@ -106,6 +108,7 @@ export class RouteTracker {
     const remainingM = Math.max(0, this.totalM - s.alongM);
     const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
     const distToNextM = next ? this.cum[next.shapeStart] - s.alongM : remainingM;
+    const after = next ? this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > this.cum[next.shapeStart] + 3) ?? null : null;
     const last = this.route.shape[this.route.shape.length - 1];
     const tLat = this.route.target?.lat ?? last[1], tLon = this.route.target?.lon ?? last[0];
     const endDist = flat(p.lat, p.lon, tLat, tLon);
@@ -119,7 +122,7 @@ export class RouteTracker {
     // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
     this.arrival.step({ remainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs });
     const state = this.arrival.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes && longEnough ? 'off' : 'on';
-    return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, snapped: { lat: s.lat, lon: s.lon } };
+    return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, then: next && after ? { m: after, gapM: this.cum[after.shapeStart] - this.cum[next.shapeStart] } : null, snapped: { lat: s.lat, lon: s.lon } };
   }
 }
 

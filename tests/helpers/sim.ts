@@ -107,7 +107,7 @@ export function runApp(line: Line, mode: Mode, trace: Fix[]): SimResult {
       continue;
     }
     if (p.next) {
-      const pr = nextPrompt(p.next, p.distToNextM, f.speed, said);
+      const pr = nextPrompt(p.next, p.distToNextM, f.speed, said, p.then);
       if (pr) { const idx = man.indexOf(p.next); res.spoken.push({ t: f.t, at: pr.at, text: pr.text, maneuverIdx: idx, trueDistM: line.cum[p.next.shapeStart] - f.truthS }); }
     }
   }

@@ -192,7 +192,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       return;
     }
     if (p.next) {
-      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current);
+      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current, p.then);
       if (pr) say(pr.text, pr.at === 'now');
     }
   }, [pos]);

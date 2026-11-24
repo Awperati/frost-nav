@@ -22,7 +22,7 @@ describe('a clean drive', () => {
     for (const s of res.spoken) {
       if (s.at === 'far') expect(s.trueDistM, s.text).toBeGreaterThan(250), expect(s.trueDistM, s.text).toBeLessThan(430);
       if (s.at === 'near') expect(s.trueDistM, s.text).toBeGreaterThan(25), expect(s.trueDistM, s.text).toBeLessThan(170);
-      if (s.at === 'now') expect(s.trueDistM, s.text).toBeGreaterThan(-5), expect(s.trueDistM, s.text).toBeLessThan(45);
+      if (s.at === 'now') expect(s.trueDistM, s.text).toBeGreaterThan(-5), expect(s.trueDistM, s.text).toBeLessThan(60);
     }
   });
   it('every turn on the way is called (the last one by its "now" or by the arrival)', () => {
@@ -111,4 +111,24 @@ describe('a phone that reports every 3-5 s (battery saver, weak signal)', () => 
       expect(t.res.falseOff).toBe(0); arrivedAtEnd(t.res, 70);
     });
   }
+});
+
+describe('turns close together are called as one, at every fix rate', () => {
+  for (const everyS of [undefined, 3, 5]) {
+    it(`fix every ${everyS ?? 1} s: each turn with room is heard, on its own or as the "then" of the one before`, () => {
+      const { res } = drive(mater, { speed: 14, noiseM: 4, everyS, seed: 3 }); const ms = mater.route.maneuvers;
+      const heard = (j: number) => res.spoken.some((s) => s.maneuverIdx === j) || res.spoken.some((s) => s.maneuverIdx === j - 1 && s.text.includes(', then '));
+      let pairs = 0;
+      for (let j = 4; j < ms.length - 1; j++) {
+        if (ms[j].type === 1 || mater.cum[ms[j].shapeStart] - mater.cum[ms[j - 1].shapeStart] < 30) continue; // a third turn 22 m after the second (1.5 s) cannot be told in advance
+        if (mater.cum[ms[j].shapeStart] - mater.cum[ms[j - 1].shapeStart] <= 150) pairs++;
+        expect(heard(j), `turn ${j} ${ms[j].text} (${everyS ?? 1} s)`).toBe(true);
+      }
+      expect(pairs).toBeGreaterThan(3);
+    });
+  }
+  it('the first of a close pair carries the second in its words', () => {
+    const { res } = drive(mater, { speed: 14, noiseM: 3, seed: 2 });
+    const near = res.spoken.find((s) => s.maneuverIdx === 3 && s.at === 'near')!; expect(near.text).toMatch(/^Bear left onto River Street, then /);
+  });
 });
