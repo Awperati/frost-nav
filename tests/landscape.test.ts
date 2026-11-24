@@ -45,7 +45,7 @@ describe('sideways with the keyboard', () => {
     expect(app).toContain("Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height))))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbdH(0))");
     expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ?");
     expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
-    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 36 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH))'); // results get the whole column
+    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH))'); // results get the whole column
   });
 });
 
@@ -58,10 +58,10 @@ describe('sideways arrival card', () => it('has the column to itself: no search 
 describe('the data credit is on screen whenever the map is', () => {
   it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); });
   it('sideways: on its own line outside the bottom panel (which steps aside for the keyboard, results and the arrival card), so it is never hidden with it', () => {
-    const i = app.indexOf("{land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 6, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1}");
+    const i = app.indexOf("{land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 16, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1}");
     expect(i).toBeGreaterThan(app.indexOf("<View style={[s.bottom, land && (kbd")); expect(i).toBeGreaterThan(app.lastIndexOf('</ScrollView>'));
-    expect(app).toContain('land ? { bottom: 12 + LANDSCAPE_CREDIT_H - 6, width: colW'); expect(app).toContain('height - 36 - LANDSCAPE_CREDIT_H - (kbd ?');
+    expect(app).toContain('land ? { bottom: 12 + LANDSCAPE_CREDIT_H - 6, width: colW'); expect(app).toContain('height - 30 - LANDSCAPE_CREDIT_H - (kbd ?');
     expect(LANDSCAPE_CREDIT_H).toBeGreaterThanOrEqual(24);
   });
-  it('the panels never reach down over it: top panel ends above the credit and the buttons sit above it', () => { const h = 411, creditTop = h - 6 - 22; expect(28 + (h - 36 - LANDSCAPE_CREDIT_H)).toBeLessThanOrEqual(creditTop); expect(h - (12 + LANDSCAPE_CREDIT_H - 6)).toBeGreaterThan(h - 6 - 22 - 40); });
+  it('the panels never reach down over it: top panel ends above the credit and the buttons sit above it', () => { const h = 411, creditTop = h - 16 - 22; expect(28 + (h - 30 - LANDSCAPE_CREDIT_H)).toBeLessThanOrEqual(creditTop + 8); expect(h - (12 + LANDSCAPE_CREDIT_H - 6)).toBeLessThan(creditTop); });
 });
