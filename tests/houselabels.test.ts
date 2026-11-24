@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CELL_DEG, LABEL_ZOOM, MAX_LABELS, cellsFor, metresPerPixel, pickLabels, showsNumbers, toPixels, viewBox } from '../src/core/houseLabels';
+import { CELL_DEG, CLOSE_ZOOM, LABEL_ZOOM, MAX_LABELS, addressesUrl, cameraZoom, cellsFor, metresPerPixel, missingCells, parseAddresses, pickLabels, showsNumbers, toPixels, viewBox } from '../src/core/houseLabels';
 
 const c = { lat: -21.16382, lon: 149.19018 }; // 49 Bridge Road
 describe('when numbers are shown', () => {
@@ -43,4 +44,29 @@ describe('which numbers are kept', () => {
     const many = Array.from({ length: 2000 }, (_, i) => ({ hn: String(i), lat: c.lat + ((i % 50) - 25) * 0.00002, lon: c.lon + (Math.floor(i / 50) - 20) * 0.00006 }));
     expect(pickLabels(many, c, 18, 0, 400, 800).length).toBeLessThanOrEqual(MAX_LABELS);
   });
+});
+
+describe('the request and the answer', () => {
+  it('asks for one square by its four sides', () => expect(addressesUrl('https://x/addresses', { south: -21.1656, west: 149.1882, north: -21.1616, east: 149.1922 })).toBe('https://x/addresses?s=-21.165600&w=149.188200&n=-21.161600&e=149.192200'));
+  it('keeps real numbers and drops junk, never throws', () => {
+    expect(parseAddresses([{ hn: '49', lat: -21.16, lon: 149.19 }, { hn: '', lat: 1, lon: 1 }, { hn: '1234567890', lat: 1, lon: 1 }, { hn: '7', lat: 'x', lon: 1 }, null, { hn: '8', lat: 99, lon: 1 }])).toEqual([{ hn: '49', lat: -21.16, lon: 149.19 }]);
+    for (const j of [null, undefined, {}, 'x', 5]) expect(parseAddresses(j)).toEqual([]);
+  });
+  it('a square already loaded, or one that failed less than a minute ago, is not asked for again', () => {
+    const have = new Map([['a', 1]]), failed = new Map([['b', 1000]]);
+    expect(missingCells(['a', 'b', 'c'], have, failed, 30_000)).toEqual(['c']); expect(missingCells(['a', 'b', 'c'], have, failed, 70_000)).toEqual(['b', 'c']);
+  });
+});
+describe('zooming in close to the house', () => {
+  it('driving (zoom 16.5) comes in to show numbers within 400 m of a numbered address, not before, and never zooms out', () => {
+    expect(cameraZoom(16.5, 900)).toBe(16.5); expect(cameraZoom(16.5, null)).toBe(16.5); expect(cameraZoom(16.5, 400)).toBe(CLOSE_ZOOM); expect(showsNumbers(CLOSE_ZOOM)).toBe(true); expect(cameraZoom(18, 100)).toBe(18);
+  });
+});
+describe('wiring', () => {
+  const app = readFileSync('App.tsx', 'utf8').split('\r\n').join('\n'), comp = readFileSync('src/HouseNumbers.tsx', 'utf8');
+  it('App draws the numbers under the arrow, with the camera zoom', () => { expect(app).toContain('<HouseNumbers center={shown} zoom={zoomNow}'); expect(app).toContain('zoom={zoomNow}'); expect(app.indexOf('<HouseNumbers')).toBeLessThan(app.indexOf('<PuckLayers')); });
+  it('nothing happens below zoom 17: no fetch, no views', () => { expect(comp).toContain('const on = !!center && showsNumbers(zoom)'); expect(comp).toContain('if (!on) return;'); expect(comp).toContain('if (!on) return null;'); });
+  it('failures are quiet and not retried for a minute; at most 4 requests at once', () => { expect(comp).toContain('failed.current.set(k, Date.now())'); expect(comp).toContain('loading.current.size >= 4'); });
+  it('the labels are hidden from screen readers and cannot be touched', () => expect(comp).toContain('importantForAccessibility="no-hide-descendants" pointerEvents="none"'));
+  it('goes through our own login (the auth header) to our own server', () => { const api = readFileSync('src/api.ts', 'utf8'); expect(api).toContain('addressesUrl(config.addresses, box), { headers: authHeader() }'); expect(readFileSync('src/config.ts', 'utf8')).toContain('addresses: `${base}/addresses`'); });
 });

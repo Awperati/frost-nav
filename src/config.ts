@@ -10,6 +10,7 @@ export const config = {
   base,
   valhalla: `${base}/route`,
   search: `${base}/search`,
+  addresses: `${base}/addresses`,
   trace: `${base}/trace_attributes`,
   isochrone: `${base}/isochrone`,
   auth: `${base}/auth`,

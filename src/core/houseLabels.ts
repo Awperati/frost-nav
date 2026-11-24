@@ -50,3 +50,18 @@ export function pickLabels(points: Pt[], center: { lat: number; lon: number }, z
   }
   return kept.map(({ hn, lat, lon, x, y }) => ({ hn, lat, lon, x, y }));
 }
+
+/** The request for one square of addresses. */
+export const addressesUrl = (base: string, b: Box) => `${base}?s=${b.south.toFixed(6)}&w=${b.west.toFixed(6)}&n=${b.north.toFixed(6)}&e=${b.east.toFixed(6)}`;
+/** What the server sent, kept only if it is a list of numbers with real points. Never throws. */
+export function parseAddresses(body: unknown): Pt[] {
+  if (!Array.isArray(body)) return [];
+  const out: Pt[] = [];
+  for (const r of body.slice(0, 1000)) if (r && typeof r.hn === 'string' && r.hn.length > 0 && r.hn.length <= 8 && Number.isFinite(r.lat) && Number.isFinite(r.lon) && Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180) out.push({ hn: r.hn, lat: r.lat, lon: r.lon });
+  return out;
+}
+/** How close to a numbered destination the camera comes in far enough to show the numbers (driving is otherwise zoomed out too far). */
+export const CLOSE_TO_DEST_M = 400, CLOSE_ZOOM = 17.2;
+export const cameraZoom = (base: number, numberedDestRemainingM: number | null) => (numberedDestRemainingM !== null && numberedDestRemainingM <= CLOSE_TO_DEST_M ? Math.max(base, CLOSE_ZOOM) : base);
+/** Square keys not yet loaded and not failed lately. */
+export const missingCells = (want: string[], have: Map<string, unknown>, failedAt: Map<string, number>, now: number, retryMs = 60_000) => want.filter((k) => !have.has(k) && now - (failedAt.get(k) ?? -Infinity) >= retryMs);

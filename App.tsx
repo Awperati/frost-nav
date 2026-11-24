@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map, Marker } from '@maplibre/maplibre-react-native';
 import { destinationMarker } from './src/core/marker';
+import HouseNumbers from './src/HouseNumbers';
+import { cameraZoom } from './src/core/houseLabels';
 import * as Location from 'expo-location';
 import { initVoice, say, setMuted } from './src/voice';
 import * as Linking from 'expo-linking';
@@ -94,7 +96,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (f.signIn) { requireSignIn(); return; }
     setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<Mode>('drive');
   const [pos, setPos] = useState<Place | null>(null);
   const [heading, setHeading] = useState(0);
@@ -283,6 +285,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const destPin = destinationMarker(route?.shape, dest);
+  const zoomNow = cameraZoom(FOLLOW.zoom[mode], dest?.street && prog ? prog.remainingM : null); // close to a numbered address the camera comes in far enough to show house numbers
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
@@ -291,7 +294,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   return (
     <View style={s.root}>
       <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
-        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={200} easing="linear" />}
+        {shown && <Camera center={[shown.lon, shown.lat]} zoom={zoomNow} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={200} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(
           <GeoJSONSource id="route" data={line}>
@@ -308,7 +311,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
           </Marker>
         )}
-        <PuckLayers target={shown} heading={course} zoom={FOLLOW.zoom[mode]} />
+        <HouseNumbers center={shown} zoom={zoomNow} bearing={cameraBearing(heading, northUp)} width={width} height={height} />
+        <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
       <View style={[s.top, { maxHeight: Math.max(140, height - bottomH - 48 - 12) }]}>

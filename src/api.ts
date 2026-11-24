@@ -2,6 +2,7 @@ import { config } from './config';
 import { authHeader } from './auth';
 import type { Mode, Place } from './core/intents';
 import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './core/geocode';
+import { addressesUrl, parseAddresses, type Box, type Pt } from './core/houseLabels';
 import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
 import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
@@ -68,4 +69,10 @@ export async function fetchLimits(route: Route): Promise<SpeedLimit[]> {
 export async function searchPlaces(q: string, near: Place | null): Promise<SearchResult[]> {
   const { res, body } = await callJson(buildSearchUrl(config.search, q, near), { headers: authHeader() }, 8000);
   return res.ok ? rankByDistance(mapPhoton(body), near) : [];
+}
+
+/** The house numbers in one square of the map (zoom 17 and closer only: see HouseNumbers). */
+export async function fetchAddresses(box: Box): Promise<Pt[]> {
+  const { res, body } = await callJson(addressesUrl(config.addresses, box), { headers: authHeader() }, 8000);
+  return res.ok ? parseAddresses(body) : [];
 }

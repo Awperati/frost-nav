@@ -13,7 +13,9 @@ const rad = (d: number) => (d * Math.PI) / 180;
 const metres = (a: Pt, b: Pt) => Math.hypot(rad(b.lon - a.lon) * Math.cos(rad((a.lat + b.lat) / 2)), rad(b.lat - a.lat)) * 6371008.8;
 const load = (dir: string, f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8'));
 
-export function makeHandler(recordedDir: string, tiles: TileSource | null) {
+/** House numbers in a box (the real server reads its address index; the test one is handed a function, or has none). */
+export type AddressSource = (box: { south: number; west: number; north: number; east: number }) => unknown[];
+export function makeHandler(recordedDir: string, tiles: TileSource | null, addresses: AddressSource | null = null) {
   const routes: { name: string; costing: string; loop?: boolean; start: Pt; end: Pt; answer: unknown }[] = load(recordedDir, 'routes.json');
   const isos: { start: Pt; km: number; answer: any }[] = load(recordedDir, 'isochrones.json');
   const traces: Record<string, unknown> = load(recordedDir, 'traces.json');
@@ -59,6 +61,7 @@ export function makeHandler(recordedDir: string, tiles: TileSource | null) {
     if (p === '/isochrone' && r.method === 'POST') return isochrone(r.body);
     if (p === '/trace_attributes' && r.method === 'POST') return { status: 200, json: traces[r.body?.encoded_polyline] ?? { edges: [] } };
     if (p === '/search') return search(r.query.get('q') ?? '');
+    if (p === '/addresses') { const b = { south: Number(r.query.get('s')), west: Number(r.query.get('w')), north: Number(r.query.get('n')), east: Number(r.query.get('e')) }; if (!addresses) return { status: 404 }; return Object.values(b).every(Number.isFinite) && b.north - b.south <= 0.01 && b.east - b.west <= 0.01 ? { status: 200, json: addresses(b) } : { status: 400 }; }
     const t = /^\/tiles\/[a-z]+\/(\d+)\/(\d+)\/(\d+)$/.exec(p);
     if (t) {
       const tile = tiles ? tiles(Number(t[1]), Number(t[2]), Number(t[3])) : null;
