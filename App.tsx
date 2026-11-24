@@ -323,7 +323,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     return () => { dead = true; };
   }, [shown?.lat, shown?.lon, destPin?.lat, destPin?.lon, zoomNow, heading, mode, navigating]);
   const signSide = speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft);
-  const signBottom = land ? 16 : bottomH + 16;
+  const signBottom = land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16;
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
     : { type: 'FeatureCollection' as const, features: [] };
@@ -352,7 +352,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 24 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 36 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && !(land && arrivedCard) && ( // (sideways the arrival card has the column to itself)
           <>
@@ -431,7 +431,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       )}
 
       {menuOpen && (
-        <View style={[s.menu, { bottom: land ? 12 : bottomH + 16 }]} accessibilityViewIsModal>
+        <View style={[s.menu, { bottom: land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16 }]} accessibilityViewIsModal>
           <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setCorrections(emptyCorrections()); wipeCorrections(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear my pin corrections</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
@@ -440,7 +440,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ? { bottom: 12 + LANDSCAPE_CREDIT_H, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ? { bottom: 12 + LANDSCAPE_CREDIT_H - 6, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating && !!dest?.street && (
           <View style={{ gap: space.choiceGap }}>
@@ -495,7 +495,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </ScrollView>
         {!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
       </View>
-      {land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 12, width: colW }]} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
+      {land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 6, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
     </View>
   );
 }
