@@ -37,6 +37,7 @@ import { gpsPlan } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
+import { DeadReckoner, pointAlong } from './src/core/deadReckon';
 import { arrivalAhead, bannerText, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
@@ -209,10 +210,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [prog, setProg] = useState<Progress | null>(null);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
   const gate = useRef(new RerouteGate());
+  // With no GPS fix for a few seconds the arrow keeps going along the route at the last speed (core/deadReckon.ts), and eases back when fixes return.
+  const dr = useRef(new DeadReckoner(0)), [drAlong, setDrAlong] = useState<number | null>(null);
+  useEffect(() => { if (!route) return; const id = setInterval(() => { const a = dr.current.tick(Date.now()); setDrAlong((prev) => (prev === a ? prev : a)); }, 500); return () => clearInterval(id); }, [route]);
   useEffect(() => {
     signInGate.current.setTrip(!!route);
     if (route) { const end = route.shape[route.shape.length - 1]; saveTrip(makeTrip(mode, dest ?? route.target ?? { lat: end[1], lon: end[0], label: 'the start of your loop' }, Date.now())); } // so a kill does not lose it
     tracker.current = route ? new RouteTracker(route, TRACKER_DEFAULTS[mode]) : null;
+    dr.current.reset(tracker.current?.totalM ?? 0); setDrAlong(null);
     setProg(null); setLimits([]);
     if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch((e) => { if (describeFailure(e).signIn) fail(e); }); // no limits is fine, a dead login is not
   }, [route]);
@@ -221,8 +226,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     const t = tracker.current;
     if (!pos || !route || !t) return;
-    const p = t.update(pos, Date.now(), speed.current);
+    const p = t.update(pos, Date.now(), speed.current, speed.current > 5 ? fuser.current.read(Date.now()).heading : null); // (a course only while moving: the fuser holds the GPS course then)
     setProg(p);
+    if (p.state === 'on') dr.current.fix(p.alongM, speed.current, Date.now(), limitAt(limits, p.index));
     if (p.state === 'arrived') {
       say('You have arrived', true); // spoken once (the tracker reports arrival once), and not at all when Voice is off
       const label = dest?.label ?? route.target?.label ?? 'Your destination';
@@ -262,7 +268,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
   const toggleVoice = () => { const m = !voiceMuted; setVoiceMuted(m); setMuted(m); };
   const navigating = !!route;
-  const shown = pos && navigating && prog?.state === 'on' ? prog.snapped : pos; // while on the route the dot and camera sit on the line
+  const drPoint = drAlong !== null && route && tracker.current && prog?.state === 'on' ? pointAlong(route.shape, tracker.current.cum, drAlong) : null; // no fix lately: the arrow is carried along the route
+  const shown = drPoint ?? (pos && navigating && prog?.state === 'on' ? prog.snapped : pos); // while on the route the dot and camera sit on the line
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);

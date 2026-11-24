@@ -41,7 +41,7 @@ function drive(route: Route, kmh: number, seed: number): Fix[] {
     let p = noisy(truth); if (jumpAt.has(sec)) p = destination(p, course + 90, 25); // one wild fix, 25 m to the side
     const t = 1_000_000 + sec * 1000;
     fuser.onGps((course + gauss(r) * 5 + 360) % 360, v + gauss(r) * 0.3, t); fuser.onCompass(null as never, 0, t);
-    const prog = tracker.update(p, t, v + gauss(r) * 0.3), hd = fuser.read(t).heading;
+    const hd = fuser.read(t).heading, prog = tracker.update(p, t, v + gauss(r) * 0.3, hd);
     const shown = prog.state === 'on' ? prog.snapped : p, base = cameraZoom(16.5, prog.remainingM);
     const z = fitZoom(base, shown, pin, hd, W, H, TOP, BOTTOM), o = toPixels(pin, shown, z, hd), top = followPadding(H).top, puckY = top + (H - top) / 2, X = W / 2 + o.x, Y = puckY + o.y;
     const pinOk = X >= 8 && X <= W - 8 && Y - PIN_TAG_PX >= TOP && Y <= H - BOTTOM;

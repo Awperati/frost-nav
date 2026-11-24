@@ -77,9 +77,12 @@ const RESET_M = 100, JUMP_HOLD = 2.5;
 const BACK_M = 200, BEHIND_M = 80, NEAR_BACK_M = 30;
 export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30, offRouteSec: 6, arrival: ARRIVAL_DEFAULTS.drive }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.walk, maxSpeedMs: 8 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.run, maxSpeedMs: 12 } } as const;
 
+/** Heading fast path (see update): faster than 5 m/s, the course more than 35 degrees off the road for 2 s, more than 20 m from it, 25 m or more travelled since it began. */
+export const HEAD_OFF_MIN_MS = 5, HEAD_OFF_DEG = 35, HEAD_OFF_MS = 2000, HEAD_OFF_DIST_M = 20, HEAD_OFF_MOVE_M = 25;
 export class RouteTracker {
   route: Route; cum: number[]; opts: TrackerOpts;
   private anchor: Place | null = null; private heading: number | null = null; private onMs: number | null = null; private jumpTo: number | null = null; private along = 0; private maxAlong = 0; private offCount = 0; private offSince: number | null = null; private arrival: ArrivalDetector;
+  private divSince: number | null = null; private divPos: Place | null = null;
   private suspects: { t: number; p: Place; along: number; dist: number }[] = []; private jumpedOff = false; private dipStreak = 0; private scatterM = 0; private vMax: number | null = null; private shownRemaining = Infinity; private shownT: number | null = null; private shownNext: { m: Maneuver | null; d: number } = { m: null, d: Infinity };
   constructor(route: Route, opts: TrackerOpts) {
     this.route = route; this.cum = cumulative(route.shape); this.opts = opts;
@@ -88,8 +91,8 @@ export class RouteTracker {
 
   get totalM() { return this.cum[this.cum.length - 1] ?? 0; }
 
-  /** nowMs is the time of this GPS fix; when given, being off route must also last offRouteSec. */
-  update(p: Place, nowMs?: number, speedMs?: number | null): Progress {
+  /** nowMs is the time of this GPS fix; when given, being off route must also last offRouteSec. courseDeg is the way you are travelling (the fused heading) when it can be trusted: a clear, steady disagreement with the road is a quick off-route call. */
+  update(p: Place, nowMs?: number, speedMs?: number | null, courseDeg?: number | null): Progress {
     // look near where you were last (a little behind, a window ahead); only when nothing on the route is close, look along the whole rest of it (after a tunnel)
     // how far you can have got since you were last on the route: after a tunnel or a stretch on a parallel road that is a long way, between two normal fixes it is not
     const dtS = nowMs === undefined || this.onMs === null ? 15 : Math.min(120, Math.max(0.5, (nowMs - this.onMs) / 1000));
@@ -140,6 +143,12 @@ export class RouteTracker {
       // moving away from the line, not jumping (a jump is flagged below), with the way along the route hardly advancing
       fastOff = b.t - a.t >= 2000 && !this.jumpedOff && b.dist >= Math.max(fastM + 5, 3 * this.scatterM + this.opts.offRouteM * 0.3) && b.dist - a.dist >= this.opts.offRouteM * 0.16 && moved >= this.opts.offRouteM * 0.5 && b.along - a.along < 0.35 * moved;
     }
+    // Heading fast path: moving, a trustworthy course more than HEAD_OFF_DEG away from the road for HEAD_OFF_MS, over HEAD_OFF_DIST_M from the road and HEAD_OFF_MOVE_M from where it started: off route, without waiting for offRouteM (a shallow missed turn). It needs a course, so a standstill or a phone with none never uses it.
+    let headOff = false;
+    if (nowMs !== undefined && courseDeg != null && Number.isFinite(courseDeg) && speedMs != null && speedMs > HEAD_OFF_MIN_MS && !this.jumpedOff && s.distFromRouteM > HEAD_OFF_DIST_M && s.index < this.route.shape.length - 1) {
+      const [aLon, aLat] = this.route.shape[s.index], [bLon, bLat] = this.route.shape[s.index + 1], road = (Math.atan2(rad(bLon - aLon) * Math.cos(rad((aLat + bLat) / 2)), rad(bLat - aLat)) * 180 / Math.PI + 360) % 360;
+      if (Math.abs(angleDiff(courseDeg, road)) > HEAD_OFF_DEG) { if (this.divSince === null) { this.divSince = nowMs; this.divPos = p; } headOff = nowMs - this.divSince >= HEAD_OFF_MS && !!this.divPos && flat(this.divPos.lat, this.divPos.lon, p.lat, p.lon) >= HEAD_OFF_MOVE_M; } else { this.divSince = null; this.divPos = null; }
+    } else { this.divSince = null; this.divPos = null; }
     const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * (this.jumpedOff ? JUMP_HOLD : 1) * 1000);
 
     // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
@@ -156,7 +165,7 @@ export class RouteTracker {
       distToNextM = this.shownNext.m === next ? down(this.shownNext.d, rawToNextM) : rawToNextM; this.shownNext = { m: next, d: distToNextM };
       if (nowMs !== undefined) this.shownT = nowMs;
     } else if (isFinite(this.shownRemaining)) { remainingM = this.shownRemaining; if (this.shownNext.m === next) distToNextM = this.shownNext.d; }
-    const state = this.arrival.arrived ? 'arrived' : (this.offCount >= this.opts.offRouteFixes && longEnough) || fastOff ? 'off' : 'on';
+    const state = this.arrival.arrived ? 'arrived' : (this.offCount >= this.opts.offRouteFixes && longEnough) || fastOff || headOff ? 'off' : 'on';
     return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, then: next && after ? { m: after, gapM: this.cum[after.shapeStart] - this.cum[next.shapeStart] } : null, snapped: { lat: s.lat, lon: s.lon } };
   }
 }

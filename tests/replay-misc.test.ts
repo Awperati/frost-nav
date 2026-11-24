@@ -20,8 +20,8 @@ const pointAt = (shape: [number, number][], cum: number[], s: number) => { // th
 const mater: Route = JSON.parse(readFileSync('tests/fixtures/mackay-drive-mater.json', 'utf8'));
 const KMH = 50, V = KMH / 3.6;
 
-describe('a missed left turn (Sams Road, driving straight on at 50 km/h)', () => {
-  const turn = mater.maneuvers.find((m) => m.text.startsWith('Turn left onto Sams Road'))!;
+for (const [road, maxS] of [['Sams Road', 8], ['Willetts Road', 5]] as const) describe(`a missed left turn onto ${road} (driving straight on at 50 km/h)`, () => {
+  const turn = mater.maneuvers.find((m) => m.text.startsWith(`Turn left onto ${road}`))!;
   const cum = cumulative(mater.shape), turnS = cum[turn.shapeStart], P = pointAt(mater.shape, cum, turnS);
   const before = pointAt(mater.shape, cum, turnS - 80), course = bearingDeg(before, P); // straight on = the way the road was heading
   const truthAt = (s: number) => (s <= turnS ? pointAt(mater.shape, cum, s) : destination(P, course, s - turnS));
@@ -38,7 +38,7 @@ describe('a missed left turn (Sams Road, driving straight on at 50 km/h)', () =>
       const s = start + V * sec, t = 1_000_000 + sec * 1000;
       const truth = newTruth ? newTruth(s) : truthAt(s), p = noisy(r, truth);
       if (fresh && t >= readyAt) { tracker = new RouteTracker(fresh, TRACKER_DEFAULTS.drive); gate.done(t, true); newRouteFrom = s; const f = fresh; const fc = cumulative(f.shape); newTruth = (ss) => pointAt(f.shape, fc, Math.min(f.distanceM, 30 + (ss - newRouteFrom))); fresh = null; readyAt = Infinity; }
-      const prog = tracker.update(p, t, V + gauss(r) * 0.3); states.push(prog.state);
+      const a = truthAt(Math.max(start, s - 5)), z = truthAt(s + 5), brg = newTruth ? bearingDeg(newTruth(s - 5), newTruth(s + 5)) : bearingDeg(a, z); const prog = tracker.update(p, t, V + gauss(r) * 0.3, (brg + gauss(r) * 5 + 360) % 360); states.push(prog.state);
       if (newTruth && prog.state === 'off') offFixesAfterNew++;
       if (prog.state === 'off' && offAtM === null) { offAtM = s - turnS; offAtS = sec - Math.ceil((turnS - start) / V); }
       if (prog.state === 'off' && gate.canStart(t)) { gate.start(); starts++; readyAt = t + 2000; fresh = forward(p); }
@@ -48,9 +48,9 @@ describe('a missed left turn (Sams Road, driving straight on at 50 km/h)', () =>
     return { offAtM, offAtS, starts, offFixesAfterNew, states };
   }
   const runs = Array.from({ length: 16 }, (_, i) => run(500 + i));
-  it('is called off route after passing the turn, not before 25 m past it, and within 9 s (measured: 6-8 s, 89-117 m past, on this gentle-angle left: the road leaves at about 40 degrees, so it is 50 m from the new route only after about 85 m)', () => {
-    for (const x of runs) { expect(x.offAtM, 'never off').not.toBeNull(); expect(x.offAtM!).toBeGreaterThanOrEqual(25); expect(x.offAtS!).toBeLessThanOrEqual(9); }
+  it('is called off route after passing the turn, not before 25 m past it, and within a few seconds (Sams Road is only a 28 degree bend: 5-7 s, 75-103 m past; Willetts Road is a 90 degree turn)', () => {
     if (process.env.REPLAY_VERBOSE) console.log('off route at m past the turn:', runs.map((x) => Math.round(x.offAtM!)).join(' '), '| s after the turn:', runs.map((x) => x.offAtS).join(' '));
+    for (const x of runs) { expect(x.offAtM, 'never off').not.toBeNull(); expect(x.offAtM!).toBeGreaterThanOrEqual(25); expect(x.offAtS!).toBeLessThanOrEqual(maxS); }
   });
   it('asks for one new route, not a storm of them, and the new route is followed without being called off again', () => {
     for (const x of runs) { expect(x.starts).toBe(1); expect(x.offFixesAfterNew).toBe(0); }
