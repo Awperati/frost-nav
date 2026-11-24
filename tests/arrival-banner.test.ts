@@ -61,6 +61,6 @@ describe('the destination pin stays clear of the speed sign', () => {
   });
   it('is wired: the map is asked where the pin is, the sign moves or fades', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
-    expect(app).toContain('mapRef.current.project([destPin.lon, destPin.lat])'); expect(app).toContain("signSide === 'left'"); expect(app).toContain("signSide === 'faded'");
+    expect(app).toContain('mapRef.current.project([destPin.lon, destPin.lat])'); expect(app).toContain("signSide === 'left'"); expect(app).toContain("signSide === 'faded'"); expect(app).toContain("signSide === 'left' ? { left: space.pad } : { right: space.pad }"); expect(app).not.toContain("limit: { position: 'absolute', right"); // one side only: both set would stretch the sign across the screen
   });
 });
