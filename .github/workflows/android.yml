@@ -1,8 +1,8 @@
 name: Android APK
 
+# Releases are built and signed on the owner's PC with scripts/release.sh (Actions minutes for private repos are not available).
+# This workflow is kept for a self-hosted runner and runs only when started by hand.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

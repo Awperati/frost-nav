@@ -41,7 +41,7 @@ async function main() {
   const rl = createInterface({ input: createReadStream(src).pipe(createZstdDecompress()), crlfDelay: Infinity });
   for await (const line of rl) {
     lines++;
-    if (!line.startsWith('{"type":"Place"')) continue;
+    if (!line.trimStart().startsWith('{"type":"Place"')) continue;
     let rec: any; try { rec = JSON.parse(line); } catch { continue; }
     for (const c of rec.content ?? []) { const d = toDoc(c); if (d) { b.add(d); kept++; } }
     if (kept % 200000 === 0 && kept) { b.commit(); b.begin(); console.log(`${kept} kept of ${lines} lines, ${Math.round((Date.now() - t0) / 1000)}s`); }

@@ -21,12 +21,20 @@ beforeAll(() => {
 });
 
 describe('tokens and match strings', () => {
-  it('splits on punctuation and lowercases', () => expect(tokens("12 George-St., Sydney")).toEqual(['12', 'george', 'st', 'sydney']));
+  it('splits on punctuation and lowercases', () => expect(tokens("12 George-St., Sydney")).toEqual(['12', 'george', 'street', 'sydney']));
   it('strips accents', () => expect(tokens('Café')).toEqual(['cafe']));
   it('keeps only 8 words', () => expect(tokens('a b c d e f g h i j')).toHaveLength(8));
   it('last word is a prefix', () => expect(buildMatch(['circular', 'qua'])).toBe('"circular" "qua"*'));
   it('prefixAll', () => expect(buildMatch(['a', 'b'], true)).toBe('"a"* "b"*'));
   it('empty query gives nothing', () => expect(search(db, '   ')).toEqual([]));
+});
+
+describe('abbreviations and missing numbers', () => {
+  it('expands st to street after the first word', () => expect(tokens('12 George St')).toEqual(['12', 'george', 'street']));
+  it('leaves a leading St alone (St Kilda)', () => expect(tokens('St Kilda')).toEqual(['st', 'kilda']));
+  it('expands rd, ave, dr', () => expect(tokens('1 Main Rd Ave Dr')).toEqual(['1', 'main', 'road', 'avenue', 'drive']));
+  it('12 george st sydney finds the address', () => { const h = search(db, '12 george st sydney')[0]; expect(h.hn).toBe('12'); expect(h.street).toBe('George Street'); });
+  it('a house number that does not exist falls back to the street', () => { const h = search(db, '999 george street')[0]; expect(h.street).toBe('George Street'); });
 });
 
 describe('search', () => {

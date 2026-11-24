@@ -47,9 +47,16 @@ export class Builder {
   }
 }
 
+/** Street-type abbreviations people type. Only expanded after the first word, so "St Kilda" stays "St Kilda". */
+const ABBREV: Record<string, string> = {
+  st: 'street', rd: 'road', ave: 'avenue', av: 'avenue', dr: 'drive', ct: 'court', pl: 'place', cres: 'crescent',
+  hwy: 'highway', pde: 'parade', ln: 'lane', blvd: 'boulevard', tce: 'terrace', cl: 'close', sq: 'square',
+  cct: 'circuit', esp: 'esplanade', pkwy: 'parkway', fwy: 'freeway',
+};
 /** Lowercase words and numbers from what the person typed. */
 export function tokens(q: string): string[] {
-  return (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  const raw = (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  return raw.map((t, i) => (i > 0 && ABBREV[t]) || t);
 }
 /** FTS5 query: every word must match; the last word may be unfinished (prefix). */
 export function buildMatch(toks: string[], prefixAll = false): string {
@@ -73,6 +80,9 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
   const trimmed = toks.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
   attempts.push(buildMatch(trimmed, true));
   if (toks.length > 2) attempts.push(buildMatch(toks.slice(0, -1), true));
+  // no such house number: fall back to the street itself
+  const noNum = toks.filter((t) => !/^\d+[a-z]?$/.test(t));
+  if (noNum.length && noNum.length < toks.length) attempts.push(buildMatch(noNum));
 
   const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT 80');
   let rows: any[] = [];
@@ -87,6 +97,7 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
     if (r.name && toks.every((t) => r.name.toLowerCase().includes(t))) score += 1.5; // the name itself matches
     if (r.name && r.name.toLowerCase().startsWith(lq)) score += 1; // typed the start of the name
     if (title.includes(lq)) score += 0.5;
+    if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) score += 2; // the exact address typed
     if (near) score += 2 / (1 + km(near.lat, near.lon, r.lat, r.lon) / 15); // closer is better, gently
     return { ...r, score };
   });
