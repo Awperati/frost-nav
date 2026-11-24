@@ -2,12 +2,16 @@
 import http from 'node:http';
 import { existsSync } from 'node:fs';
 import { attachCategories } from './categories.ts';
-import { openDb, search, toGeoJson } from './core.ts';
+import { attachVocab, openDb, search, toGeoJson } from './core.ts';
+import { loadVocab } from './vocab.ts';
 
 const db = openDb(process.env.GEOCODE_DB ?? '/data/geocode.db', true);
 // the small category file (hospital, servo, atm ...) sits next to the big one; optional
 const catPath = process.env.GEOCODE_CAT ?? '/data/geocode-cat.db';
 if (existsSync(catPath)) attachCategories(db, openDb(catPath, true));
+// the word list for spelling help (vocab.ts); optional
+const vocabPath = process.env.GEOCODE_VOCAB ?? '/data/vocab.txt';
+if (existsSync(vocabPath)) attachVocab(db, loadVocab(vocabPath));
 http.createServer((req, res) => {
   try {
     const u = new URL(req.url ?? '/', 'http://x');

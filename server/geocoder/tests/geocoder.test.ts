@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Builder, DB_VERSION, buildMatch, cellWords, km, openDb, search, toGeoJson, tokens, withoutUnit, type Doc } from '../src/core.ts';
 import { toDoc } from '../src/build.ts';
+import { attachVocab } from '../src/core.ts';
+import { attachCategories } from '../src/categories.ts';
+import { editDistance, makeVocab, nearestWord } from '../src/vocab.ts';
 
 const d_ = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
 const d = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
@@ -354,5 +357,46 @@ describe('numbered search near you skips the country-wide scan', () => {
   it('with no exact address near you, the far one is still found', () => {
     const r = search(x, '5 king street', { lat: -21.14, lon: 149.19 }, 5);
     expect(r.length).toBeGreaterThan(0);
+  });
+});
+
+describe('everyday searches from Mackay', () => {
+  const MK = { lat: -21.14, lon: 149.19 };
+  const mk = () => {
+    const x = openDb(':memory:'); const b = new Builder(x);
+    b.add(d_({ name: 'Bunnings Warehouse', street: 'Maggiolo Drive', city: 'Mackay', lat: -21.168, lon: 149.156, imp: 0.01, kind: 'shop:doityourself' }));
+    b.add(d_({ name: 'Bunnings', street: 'Bradman Street', city: 'Brisbane', lat: -27.6, lon: 153.0, imp: 0.2, kind: 'shop:doityourself' }));
+    b.add(d_({ name: "Hungry Jack's", street: 'Peel Street', city: 'Mackay', lat: -21.14, lon: 149.18, imp: 0.001, kind: 'amenity:fast_food' }));
+    for (let i = 0; i < 4; i++) b.add(d_({ name: 'Hungry Jacks', street: `Far Road ${i}`, city: 'Gladstone', lat: -23.8 - i * 0.01, lon: 151.2, imp: 0.2, kind: 'amenity:fast_food' }));
+    b.add(d_({ name: 'BP Bedford Road', street: 'Bedford Road', locality: 'Andergrove', city: 'Mackay', lat: -21.1, lon: 149.18, imp: 0.001, kind: 'amenity:fuel' }));
+    b.add(d_({ name: 'Ampol', street: 'Nebo Road', city: 'Mackay', lat: -21.15, lon: 149.17, imp: 0.001, kind: 'amenity:fuel' }));
+    b.add(d_({ name: 'Old BP Servo Site', city: 'Naval Base', lat: -32.2, lon: 115.8, imp: 0.3, kind: 'place:locality' }));
+    b.add(d_({ name: 'Andergrove', city: 'Mackay', lat: -21.1, lon: 149.17, imp: 0.01, kind: 'place:suburb' }));
+    b.add(d_({ name: 'Slade Point', city: 'Mackay', lat: -21.08, lon: 149.22, imp: 0.01, kind: 'place:suburb' }));
+    b.add(d_({ name: 'Woolworths', street: 'McKellar Court', locality: 'Mount Pleasant', city: 'Mackay', lat: -21.1, lon: 149.17, imp: 0.01, kind: 'shop:supermarket' }));
+    b.finish();
+    return x;
+  };
+  const words = [['andergrove', 40], ['bunnings', 40], ['woolworths', 30], ['mackay', 90], ['pleasant', 20], ['slade', 15]] as [string, number][];
+  const db = mk(); attachVocab(db, makeVocab(words));
+  it('edit distance counts a swap as one', () => { expect(editDistance('andergove', 'andergrove', 2)).toBe(1); expect(editDistance('abcd', 'badc', 2)).toBe(2); });
+  it('nearestWord fixes a typo and leaves real words alone', () => {
+    const v = makeVocab(words);
+    expect(nearestWord(v, 'bunings')).toBe('bunnings'); expect(nearestWord(v, 'woolworth')).toBe('woolworths'); expect(nearestWord(v, 'bunnings')).toBeNull(); expect(nearestWord(v, 'xyz')).toBeNull();
+  });
+  it('a typo that finds nothing is corrected: "bunings"', () => expect(search(db, 'bunings', MK, 3)[0].name).toBe('Bunnings Warehouse'));
+  it('"andergove" finds the suburb', () => expect(search(db, 'andergove', MK, 3)[0].name).toBe('Andergrove'));
+  it('"slade pt" means Slade Point', () => expect(search(db, 'slade pt', MK, 3)[0].name).toBe('Slade Point'));
+  it('"mt pleasant" is Mount Pleasant: the shop in that suburb', () => expect(search(db, 'woolworth mt pleasant', MK, 3)[0].name).toBe('Woolworths'));
+  it("\"hungry jacks\" finds the Hungry Jack's near you, not only the exact-spelled ones far away", () => {
+    const r = search(db, 'hungry jacks', MK, 3); expect(r[0].city).toBe('Mackay');
+  });
+  it('a brand and a kind: "bp servo" is the BP petrol station near you', () => {
+    const cat = openDb(':memory:');
+    cat.exec('CREATE TABLE cat (id INTEGER PRIMARY KEY, name TEXT, hn TEXT, street TEXT, locality TEXT, city TEXT, state TEXT, postcode TEXT, lat REAL, lon REAL, imp REAL, kind TEXT)');
+    const rows = db.prepare("SELECT * FROM places WHERE kind = 'amenity:fuel'").all() as any[];
+    for (const r of rows) cat.prepare('INSERT INTO cat VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(r.id, r.name, r.hn, r.street, r.locality, r.city, r.state, r.postcode, r.lat, r.lon, r.imp, r.kind);
+    attachCategories(db, cat);
+    expect(search(db, 'bp servo', MK, 3)[0].name).toBe('BP Bedford Road');
   });
 });

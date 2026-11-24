@@ -2,7 +2,8 @@
 // Documents are stored most-important-first, so a rowid-ordered FTS scan stops after the first few matches
 // instead of scoring millions of addresses. No network, no Google data.
 import type { DatabaseSync } from 'node:sqlite';
-import { buildCategoryTable, categoryRows } from './categories.ts';
+import { buildCategoryTable, categoryRows, categoryRowsWithRest } from './categories.ts';
+import { nearestWord, type Vocab } from './vocab.ts';
 
 /** 2 = every row also carries two grid-cell words (0.1 and 1 degree cells), so "near me" is a word match, not a scan. */
 export const DB_VERSION = 2;
@@ -61,6 +62,8 @@ const ABBREV: Record<string, string> = {
   cct: 'circuit', esp: 'esplanade', pkwy: 'parkway', fwy: 'freeway',
 };
 /** Slang people type for a brand. */
+/** Short forms of place words, expanded in any position ("mt pleasant", "slade pt"). */
+const PLACE_ABBREV: Record<string, string> = { mt: 'mount', pt: 'point' };
 const ALIAS: Record<string, string> = { woolies: 'woolworths', maccas: 'mcdonalds', macdonalds: 'mcdonalds' };
 const UNIT_WORDS = new Set(['unit', 'flat', 'apt', 'apartment', 'suite', 'shop', 'level', 'lot']);
 /** "unit 5 21 mitchell street" and "5/21 mitchell street" are the building 21: drop the unit word and the unit number. */
@@ -73,7 +76,7 @@ export function withoutUnit(toks: string[]): string[] {
 /** Lowercase words and numbers from what the person typed (apostrophes dropped: McDonald's -> mcdonalds). */
 export function tokens(q: string): string[] {
   const raw = (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’‘`]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
-  return raw.map((t, i) => (i > 0 && ABBREV[t]) || ALIAS[t] || t);
+  return raw.map((t, i) => (i > 0 && ABBREV[t]) || PLACE_ABBREV[t] || ALIAS[t] || t);
 }
 /** FTS5 query: every word must match; the last word may be unfinished (prefix). */
 export function buildMatch(toks: string[], prefixAll = false): string {
@@ -125,6 +128,10 @@ export const LOCAL_KM = 25;
 const TOWN_KINDS = new Set(['place:city', 'place:town', 'place:suburb', 'place:village', 'place:hamlet', 'place:locality', 'place:neighbourhood', 'place:borough']);
 
 /** A word of the query that names a town or suburb ("mackay" in "queensland xray mackay"): the most important place with that exact name, preferring one whose state or city is also typed. */
+const vocabs = new WeakMap<DatabaseSync, Vocab>();
+/** Give a db its word list (see vocab.ts) so a search that finds nothing can try the words spelled right. */
+export function attachVocab(db: DatabaseSync, v: Vocab) { vocabs.set(db, v); }
+
 function findTown(db: DatabaseSync, toks: string[]): { i: number; row: any } | null {
   const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT 80');
   for (let i = toks.length - 1; i >= 1; i--) {
@@ -156,11 +163,30 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
       return [...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
     }
   }
+  // a brand and a kind together ("bp servo", "shell petrol"): places of that kind whose name has the brand, nearest first
+  if (near && toks.length > 1) {
+    const cat = categoryRowsWithRest(db, toks, near, limit);
+    if (cat.length) {
+      const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) }));
+      const seen = new Set(hits.slice(0, limit).map((h) => h.id));
+      return [...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
+    }
+  }
+  // nothing found: try the words spelled right ("bunings" -> "bunnings")
+  if (!first.hits.length) {
+    const v = vocabs.get(db);
+    if (v) {
+      const fixed = toks.map((t) => (/^\d/.test(t) ? t : nearestWord(v, t) ?? t));
+      if (fixed.join(' ') !== toks.join(' ')) { const again = run(db, fixed, near, limit); if (again.hits.length) return again.hits; }
+    }
+  }
   if (first.full || toks.length < 2) return first.hits;
   const town = findTown(db, toks);
   if (!town) return first.hits;
   const rest = toks.filter((_, j) => j !== town.i);
-  const sub = run(db, rest, { lat: town.row.lat, lon: town.row.lon }, limit).hits;
+  // the rest of the words near that town; when they do not all match, drop words from the end ("mcdonalds north" -> "mcdonalds")
+  let sub: Hit[] = [];
+  for (let k = rest.length; k >= 1 && !sub.length; k--) sub = run(db, rest.slice(0, k), { lat: town.row.lat, lon: town.row.lon }, limit).hits;
   const withDist = (h: Hit): Hit => ({ ...h, distKm: near ? km(near.lat, near.lon, h.lat, h.lon) : undefined });
   const townHit = withDist({ ...town.row, score: 99, quality: 99 });
   return [townHit, ...sub.filter((h) => h.id !== town.row.id).map(withDist)].slice(0, limit);
@@ -239,7 +265,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   // the possessive spelling is searched as well, not only when the plain one finds nothing ("mcdonalds" also matches the road McDonalds Road)
   let possRows: any[] = [];
   const typed = toks.join(' ');
-  if (possMatch && !rows.some((r) => r.name && tokens(r.name).join(' ') === typed)) { // skipped when a place is already named exactly what was typed (saves a slow phrase search)
+  if (possMatch && !rows.some((r) => r.name && tokens(r.name).join(' ') === typed && (!near || km(near.lat, near.lon, r.lat, r.lon) <= LOCAL_KM))) { // skipped when a place named exactly what was typed is already near you (saves a slow phrase search)
     try { possRows = stmt.all(possMatch) as any[]; } catch { possRows = []; }
     const ids = new Set(rows.map((r) => r.id));
     for (const r of possRows) if (!ids.has(r.id)) rows.push(r);

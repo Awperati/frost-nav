@@ -33,7 +33,7 @@ const extra = new WeakMap<DatabaseSync, DatabaseSync>();
 export function attachCategories(db: DatabaseSync, cat: DatabaseSync) { extra.set(db, cat); }
 
 /** Rows of the category named by the whole query, nearest first, searched in growing circles (km). Empty if the query is not a category. */
-export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: number; lon: number }, want = 10): any[] {
+export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: number; lon: number }, want = 10, enough?: (rows: any[]) => any[]): any[] {
   const kinds = CATEGORIES[toks.join(' ')];
   if (!kinds) return [];
   const src = extra.get(db) ?? db;
@@ -43,7 +43,31 @@ export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: numb
   for (const r of [10, 25, 100, 400, 4000]) {
     const dLat = r / 111, dLon = r / (111 * Math.max(0.05, Math.cos((near.lat * Math.PI) / 180)));
     try { rows = stmt.all(...kinds, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]; } catch { rows = []; }
+    if (enough) rows = enough(rows); // keep only the wanted ones; stop growing the circle once there are some
     if (rows.length >= want) break;
   }
   return rows;
 }
+
+const words = (s: string) => (s.toLowerCase().replace(/['’‘`]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []);
+/**
+ * A kind of place plus other words ("bp servo", "hospital mackay"): the rows of that kind, nearest first, whose name, street or suburb
+ * start with each of the other words. Empty when the query is not like that.
+ */
+export function categoryRowsWithRest(db: DatabaseSync, toks: string[], near: { lat: number; lon: number }, want = 10): any[] {
+  for (const len of [2, 1]) {
+    for (const atEnd of [true, false]) {
+      if (toks.length <= len) continue;
+      const catToks = atEnd ? toks.slice(toks.length - len) : toks.slice(0, len);
+      const rest = atEnd ? toks.slice(0, toks.length - len) : toks.slice(len);
+      if (!CATEGORIES[catToks.join(' ')]) continue;
+      const rows = categoryRows(db, catToks, near, 1, (rs) => rs.filter((r) => {
+        const w = words(`${r.name} ${r.street} ${r.locality} ${r.city}`);
+        return rest.every((t) => w.some((x) => x.startsWith(t)));
+      }));
+      if (rows.length) return rows.sort((a, b) => dist(near, a) - dist(near, b)).slice(0, want);
+    }
+  }
+  return [];
+}
+const dist = (n: { lat: number; lon: number }, r: any) => Math.hypot((r.lat - n.lat) * 111, (r.lon - n.lon) * 111 * Math.cos((n.lat * Math.PI) / 180));
