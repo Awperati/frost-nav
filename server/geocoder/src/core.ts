@@ -173,11 +173,19 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
     }
   }
   // nothing found: try the words spelled right ("bunings" -> "bunnings")
-  if (!first.hits.length) {
+  // (also when the best answer is not local and a corrected spelling has one near you: "mckay airport" -> "mackay airport")
+  const farOnly = !!near && first.hits.length > 0 && km(near.lat, near.lon, first.hits[0].lat, first.hits[0].lon) > LOCAL_KM;
+  if (!first.hits.length || farOnly) {
     const v = vocabs.get(db);
     if (v) {
       const fixed = toks.map((t) => (/^\d/.test(t) ? t : nearestWord(v, t) ?? t));
-      if (fixed.join(' ') !== toks.join(' ')) { const again = run(db, fixed, near, limit); if (again.hits.length) return again.hits; }
+      if (fixed.join(' ') !== toks.join(' ')) {
+        const again = run(db, fixed, near, limit);
+        if (again.hits.length && (!farOnly || again.hits.some((h) => km(near!.lat, near!.lon, h.lat, h.lon) <= LOCAL_KM))) {
+          const seen = new Set(again.hits.map((h) => h.id));
+          return [...again.hits, ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
+        }
+      }
     }
   }
   if (first.full || toks.length < 2) return first.hits;
@@ -185,8 +193,14 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
   if (!town) return first.hits;
   const rest = toks.filter((_, j) => j !== town.i);
   // the rest of the words near that town; when they do not all match, drop words from the end ("mcdonalds north" -> "mcdonalds")
-  let sub: Hit[] = [];
-  for (let k = rest.length; k >= 1 && !sub.length; k--) sub = run(db, rest.slice(0, k), { lat: town.row.lat, lon: town.row.lon }, limit).hits;
+  // (an answer more than 60 km from the town is no answer: keep dropping words, and use it only if nothing better turns up)
+  let sub: Hit[] = [], farSub: Hit[] = [];
+  for (let k = rest.length; k >= 1 && !sub.length; k--) {
+    const s = run(db, rest.slice(0, k), { lat: town.row.lat, lon: town.row.lon }, limit).hits;
+    if (s.length && km(town.row.lat, town.row.lon, s[0].lat, s[0].lon) <= 60) sub = s;
+    else if (s.length && !farSub.length) farSub = s;
+  }
+  if (!sub.length) sub = farSub;
   const withDist = (h: Hit): Hit => ({ ...h, distKm: near ? km(near.lat, near.lon, h.lat, h.lon) : undefined });
   const townHit = withDist({ ...town.row, score: 99, quality: 99 });
   return [townHit, ...sub.filter((h) => h.id !== town.row.id).map(withDist)].slice(0, limit);

@@ -374,15 +374,24 @@ describe('everyday searches from Mackay', () => {
     b.add(d_({ name: 'Andergrove', city: 'Mackay', lat: -21.1, lon: 149.17, imp: 0.01, kind: 'place:suburb' }));
     b.add(d_({ name: 'Slade Point', city: 'Mackay', lat: -21.08, lon: 149.22, imp: 0.01, kind: 'place:suburb' }));
     b.add(d_({ name: 'Woolworths', street: 'McKellar Court', locality: 'Mount Pleasant', city: 'Mackay', lat: -21.1, lon: 149.17, imp: 0.01, kind: 'shop:supermarket' }));
+    b.add(d_({ name: 'Mackay Airport', street: 'Christensen Circuit', city: 'Mackay', lat: -21.17, lon: 149.18, imp: 0.01, kind: 'aeroway:aerodrome' }));
+    b.add(d_({ name: 'Colac Airport', street: 'McKays Road', city: 'Irrewarra', lat: -38.3, lon: 143.6, imp: 0.2, kind: 'aeroway:aerodrome' }));
+    b.add(d_({ name: 'Mackay', city: 'Mackay', lat: -21.14, lon: 149.19, imp: 0.5, kind: 'place:city' }));
+    b.add(d_({ name: "McDonald's", street: 'Juliet Street', city: 'Mackay', lat: -21.15, lon: 149.19, imp: 0.001, kind: 'amenity:fast_food' }));
+    b.add(d_({ name: 'McDonalds North-South Road', street: 'North-South Road', city: 'Far', lat: -35, lon: 140, imp: 0.2, kind: 'highway:residential' }));
     b.finish();
     return x;
   };
-  const words = [['andergrove', 40], ['bunnings', 40], ['woolworths', 30], ['mackay', 90], ['pleasant', 20], ['slade', 15]] as [string, number][];
+  const words = [['mckay', 8], ['andergrove', 40], ['bunnings', 40], ['woolworths', 30], ['mackay', 90], ['pleasant', 20], ['slade', 15]] as [string, number][];
   const db = mk(); attachVocab(db, makeVocab(words));
   it('edit distance counts a swap as one', () => { expect(editDistance('andergove', 'andergrove', 2)).toBe(1); expect(editDistance('abcd', 'badc', 2)).toBe(2); });
   it('nearestWord fixes a typo and leaves real words alone', () => {
     const v = makeVocab(words);
     expect(nearestWord(v, 'bunings')).toBe('bunnings'); expect(nearestWord(v, 'woolworth')).toBe('woolworths'); expect(nearestWord(v, 'bunnings')).toBeNull(); expect(nearestWord(v, 'xyz')).toBeNull();
+  });
+  it('"mckay airport" from Mackay is Mackay Airport, not the airport on McKays Road far away', () => expect(search(db, 'mckay airport', MK, 3)[0].name).toBe('Mackay Airport'));
+  it('"maccas north mackay": the words that match nothing are dropped, McDonalds near the town comes up', () => {
+    const r = search(db, 'maccas north mackay', MK, 3); expect(r.some((h) => h.name === "McDonald's" && h.city === 'Mackay')).toBe(true);
   });
   it('a typo that finds nothing is corrected: "bunings"', () => expect(search(db, 'bunings', MK, 3)[0].name).toBe('Bunnings Warehouse'));
   it('"andergove" finds the suburb', () => expect(search(db, 'andergove', MK, 3)[0].name).toBe('Andergrove'));

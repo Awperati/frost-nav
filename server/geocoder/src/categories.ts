@@ -62,7 +62,7 @@ export function categoryRowsWithRest(db: DatabaseSync, toks: string[], near: { l
       const rest = atEnd ? toks.slice(0, toks.length - len) : toks.slice(len);
       if (!CATEGORIES[catToks.join(' ')]) continue;
       const rows = categoryRows(db, catToks, near, 1, (rs) => rs.filter((r) => {
-        const w = words(`${r.name} ${r.street} ${r.locality} ${r.city}`);
+        const w = words(`${r.name} ${r.locality} ${r.city}`);
         return rest.every((t) => w.some((x) => x.startsWith(t)));
       }));
       if (rows.length) return rows.sort((a, b) => dist(near, a) - dist(near, b)).slice(0, want);
