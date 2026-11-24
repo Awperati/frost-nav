@@ -234,3 +234,27 @@ describe('grid cells for near-me search', () => {
     expect(search(x, 'aldi', { lat: -33.89, lon: 151.27 }, 3)[0].city).toBe('Mascot');
   });
 });
+
+describe('shops and brands near you (searched from Mackay)', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const m = { lat: -21.14, lon: 149.19 };
+  const shop = (o: Partial<Doc>) => d_({ kind: 'shop:doityourself', imp: 0.01, ...o });
+  it('"bunnings": a Bunnings Warehouse 5 km away beats the plain "Bunnings" 800 km away', () => {
+    const r = search(mk([shop({ name: 'Bunnings', lat: -27.6, lon: 153.0 }), shop({ name: 'Bunnings', lat: -28.2, lon: 152.0 }), shop({ name: 'Bunnings Warehouse', locality: 'Paget', lat: -21.17, lon: 149.16 })]), 'bunnings', m, 3);
+    expect(r[0].name).toBe('Bunnings Warehouse');
+  });
+  it('but a plain "Coles" within 50 km keeps the exact-name rule', () => {
+    const r = search(mk([shop({ name: 'Coles', lat: -21.15, lon: 149.2 }), shop({ name: 'Coles Express', lat: -21.14, lon: 149.19 })]), 'coles', m, 3);
+    expect(r[0].name).toBe('Coles');
+  });
+  it('a city named exactly stays first wherever it is ("sydney" from Mackay)', () => {
+    const r = search(mk([d_({ name: 'Sydney', kind: 'place:city', imp: 0.9, lat: -33.87, lon: 151.21 }), d_({ name: 'Sydney Street Cafe', kind: 'amenity:cafe', imp: 0.001, lat: -21.14, lon: 149.19 })]), 'sydney', m, 3);
+    expect(r[0].name).toBe('Sydney');
+  });
+  it("McDonald's is found as mcdonalds, mcdonald's and maccas (the index splits at the apostrophe)", () => {
+    const x = mk([shop({ name: "McDonald's", kind: 'amenity:fast_food', lat: -21.16, lon: 149.18 }), d_({ name: 'McDonalds Road', street: 'McDonalds Road', kind: 'highway:residential', imp: 0.001, lat: -21.0, lon: 149.2 })]);
+    for (const q of ['mcdonalds', "mcdonald's", 'maccas']) expect(search(x, q, m, 3)[0].name).toBe("McDonald's");
+  });
+  it('woolies means Woolworths', () => expect(search(mk([shop({ name: 'Woolworths', lat: -21.15, lon: 149.19 })]), 'woolies', m)[0].name).toBe('Woolworths'));
+  it('apostrophes in the query are ignored', () => expect(tokens("Domino's  Pizza")).toEqual(['dominos', 'pizza']));
+});

@@ -58,10 +58,12 @@ const ABBREV: Record<string, string> = {
   hwy: 'highway', pde: 'parade', ln: 'lane', blvd: 'boulevard', tce: 'terrace', cl: 'close', sq: 'square',
   cct: 'circuit', esp: 'esplanade', pkwy: 'parkway', fwy: 'freeway',
 };
-/** Lowercase words and numbers from what the person typed. */
+/** Slang people type for a brand. */
+const ALIAS: Record<string, string> = { woolies: 'woolworths', maccas: 'mcdonalds', macdonalds: 'mcdonalds' };
+/** Lowercase words and numbers from what the person typed (apostrophes dropped: McDonald's -> mcdonalds). */
 export function tokens(q: string): string[] {
-  const raw = (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
-  return raw.map((t, i) => (i > 0 && ABBREV[t]) || t);
+  const raw = (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’‘`]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  return raw.map((t, i) => (i > 0 && ABBREV[t]) || ALIAS[t] || t);
 }
 /** FTS5 query: every word must match; the last word may be unfinished (prefix). */
 export function buildMatch(toks: string[], prefixAll = false): string {
@@ -99,6 +101,9 @@ export const RADII_KM = [10, 100];
 export const NEAR_ENOUGH = 40;
 /** With a house number typed, exact addresses farther than this give way to the same street near you. */
 export const STREET_NEAR_KM = 50;
+/** Kinds that are places to go to rather than shops: an exact name match is pinned first wherever it is. */
+const PINNED = new Set(['place', 'boundary', 'natural', 'aeroway', 'railway']);
+export const LOCAL_KM = 25;
 
 const TOWN_KINDS = new Set(['place:city', 'place:town', 'place:suburb', 'place:village', 'place:hamlet', 'place:locality', 'place:neighbourhood', 'place:borough']);
 
@@ -140,6 +145,12 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   const attempts: string[] = [buildMatch(toks)];
   const fullSet = new Set(attempts);
   if (toks.length > 1) { attempts.push(buildMatch(toks, true)); fullSet.add(buildMatch(toks, true)); }
+  let possMatch = '';
+  // "mcdonalds" is indexed as "mcdonald" + "s" (McDonald's): also try the possessive spelling of words ending in s
+  if (toks.some((t) => t.length >= 5 && t.endsWith('s'))) {
+    const poss = toks.map((t, i) => { const w = t.length >= 5 && t.endsWith('s') ? `"${t.slice(0, -1)} s"` : `"${t}"`; return w; }).join(' ');
+    possMatch = poss;
+  }
   // cheap typo help: drop the last letter of long words (Circulr -> Circul*), then the last word altogether
   const trimmed = toks.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
   attempts.push(buildMatch(trimmed, true));
@@ -154,6 +165,15 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   for (const m of [...new Set(attempts)]) {
     try { rows = stmt.all(m) as any[]; } catch { rows = []; }
     if (rows.length) { used = m; break; }
+  }
+  // the possessive spelling is searched as well, not only when the plain one finds nothing ("mcdonalds" also matches the road McDonalds Road)
+  let possRows: any[] = [];
+  const typed = toks.join(' ');
+  if (possMatch && !rows.some((r) => r.name && tokens(r.name).join(' ') === typed)) { // skipped when a place is already named exactly what was typed (saves a slow phrase search)
+    try { possRows = stmt.all(possMatch) as any[]; } catch { possRows = []; }
+    const ids = new Set(rows.map((r) => r.id));
+    for (const r of possRows) if (!ids.has(r.id)) rows.push(r);
+    if (possRows.length) used ||= possMatch;
   }
   const have = new Set(rows.map((r) => r.id));
   /** Text matches inside the growing radii around you (10 km, then 100 km; stops once NEAR_ENOUGH are found), not already in rows. */
@@ -179,6 +199,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   };
   // the most important matches can all be far away ("coles" from Bondi): add the matches near you too. Fewer than CANDIDATES means nothing was cut off.
   if (near && used && rows.length >= CANDIDATES) rows.push(...nearRows(used));
+  if (near && possMatch && possRows.length >= CANDIDATES) rows.push(...nearRows(possMatch));
   // a house number was typed: the street itself near you is a fallback when the exact address is only found far away (no "49 Bridge Road" in Mackay, but Bridge Road is)
   const streetIds = new Set<number>();
   // an exact address within STREET_NEAR_KM makes the street fallback unnecessary (and saves two more index scans)
@@ -193,10 +214,11 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   }
   const lq = toks.join(' ');
   const hits = rows.map((r): Hit => {
-    const title = `${r.name} ${r.hn} ${r.street}`.toLowerCase();
+    const nm = String(r.name).toLowerCase().replace(/['’‘`]/g, '');
+    const title = `${r.name} ${r.hn} ${r.street}`.toLowerCase().replace(/['’‘`]/g, '');
     let quality = 0; // how well the text matches, without the importance prior
-    if (r.name && toks.every((t) => r.name.toLowerCase().includes(t))) quality += 1.5; // the name itself matches
-    if (r.name && r.name.toLowerCase().startsWith(lq)) quality += 1; // typed the start of the name
+    if (r.name && toks.every((t) => nm.includes(t))) quality += 1.5; // the name itself matches
+    if (r.name && nm.startsWith(lq)) quality += 1; // typed the start of the name
     if (r.name && tokens(r.name).join(' ') === lq) quality += 1; // typed the whole name: these come first, nearest of them first
     if (title.includes(lq)) quality += 0.5;
     if (r.hn && String(r.hn).toLowerCase().split(/[-–]/).some((x) => toks.includes(x)) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
@@ -212,7 +234,12 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     const good = (h: Hit) => !h.streetOnly && h.quality >= best - GOOD_MARGIN;
     const exactNear = hits.some((h) => good(h) && h.distKm! <= STREET_NEAR_KM);
     const streetFirst = (h: Hit) => !!h.streetOnly && h.distKm! <= STREET_NEAR_KM && !exactNear;
-    const tier = (h: Hit) => (streetFirst(h) ? 0 : good(h) ? 1 : 2);
+    // Brands and categories ("bunnings", "pharmacy"): when no good match is within 50 km, the ones that name it within 25 km come first.
+    // Exact places such as a city ("sydney") stay pinned first wherever they are.
+    const pinned = hits.some((h) => h.quality >= 4 && PINNED.has(h.kind.split(':')[0]));
+    const nearGood = hits.some((h) => good(h) && h.distKm! <= STREET_NEAR_KM);
+    const localFirst = (h: Hit) => !pinned && !nearGood && !h.streetOnly && h.distKm! <= LOCAL_KM && h.quality >= 1.5;
+    const tier = (h: Hit) => (streetFirst(h) ? 0 : localFirst(h) ? 1 : good(h) ? 2 : 3);
     hits.sort((a, b) => tier(a) - tier(b) || a.distKm! - b.distKm!);
   } else {
     hits.sort((a, b) => b.score - a.score);
@@ -225,7 +252,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     seen.add(key); out.push(h);
     if (out.length >= limit) break;
   }
-  return { hits: out, full: !!used && fullSet.has(used) };
+  return { hits: out, full: !!used && (fullSet.has(used) || used === possMatch) };
 }
 
 /** Same shape as Photon's answer, so the app and Caddy path stay as they are. */
