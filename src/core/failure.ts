@@ -1,5 +1,7 @@
 // What went wrong with a server call, in one plain sentence, and what the app should do about it.
 export class AuthError extends Error {}
+/** An error whose message was written for the person using the app (everything else is never shown as it is). */
+export class PlainError extends Error {}
 export class RateLimitedError extends Error { retryAfterS: number; constructor(retryAfterS: number) { super(`Busy, try again in ${retryAfterS} s`); this.retryAfterS = retryAfterS; } }
 export class TimeoutError extends Error { constructor() { super('The server took too long.'); } }
 export class NetworkError extends Error { constructor() { super('Cannot reach the server. Check your connection.'); } }
@@ -13,11 +15,22 @@ export function describeFailure(e: unknown): Failure {
   if (e instanceof TimeoutError) return { kind: 'timeout', message: e.message, retry: true, signIn: false, waitS: 0 };
   if (e instanceof NetworkError) return { kind: 'offline', message: e.message, retry: true, signIn: false, waitS: 0 };
   if (e instanceof HttpError) return { kind: 'server', message: e.message, retry: true, signIn: false, waitS: 0 };
-  return { kind: 'other', message: e instanceof Error && e.message ? e.message : 'Something went wrong.', retry: true, signIn: false, waitS: 0 };
+  if (e instanceof PlainError) return { kind: 'other', message: e.message, retry: true, signIn: false, waitS: 0 };
+  // Never show raw exception text: a network-looking one is "cannot reach", anything else is generic.
+  if (looksLikeNetworkError(e)) return describeFailure(new NetworkError());
+  return { kind: 'other', message: 'Something went wrong.', retry: true, signIn: false, waitS: 0 };
 }
 
-/** Turns a failed fetch (no answer) into our own error. */
+/** Text that Android, Hermes or the fetch library put in an error when the network call itself failed. */
+const NETWORK_TEXT = /UnknownHost|Unable to resolve host|ENOTFOUND|ConnectException|SocketTimeout|ECONN|EHOSTUNREACH|ENETUNREACH|timed? ?out|Network request failed|fetch failed|No address associated|SSLException|SocketException/i;
+export function looksLikeNetworkError(e: unknown): boolean {
+  const text = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+  return NETWORK_TEXT.test(text);
+}
+const isOurs = (e: unknown) => e instanceof AuthError || e instanceof RateLimitedError || e instanceof HttpError || e instanceof TimeoutError || e instanceof NetworkError || e instanceof PlainError;
+/** Turns whatever a failed fetch threw into one of our own errors (our own timer abort is a timeout, anything else is "cannot reach"). */
 export function fromFetchError(e: unknown): Error {
+  if (isOurs(e)) return e as Error;
   const name = (e as { name?: string } | null)?.name;
   return name === 'AbortError' ? new TimeoutError() : new NetworkError();
 }

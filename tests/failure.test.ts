@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { AuthError, HttpError, NetworkError, RateLimitedError, RerouteGate, TimeoutError, describeFailure, fromFetchError, fromStatus } from '../src/core/failure';
+import { PlainError, looksLikeNetworkError, AuthError, HttpError, NetworkError, RateLimitedError, RerouteGate, TimeoutError, describeFailure, fromFetchError, fromStatus } from '../src/core/failure';
 
 describe('describeFailure', () => {
   it('401 sends you to sign in, no retry', () => expect(describeFailure(new AuthError('x'))).toMatchObject({ kind: 'auth', signIn: true, retry: false }));
@@ -9,7 +9,11 @@ describe('describeFailure', () => {
     expect(describeFailure(new NetworkError())).toMatchObject({ kind: 'offline', message: 'Cannot reach the server. Check your connection.', retry: true });
   });
   it('a server error names the status', () => expect(describeFailure(new HttpError(503)).message).toBe('The server had a problem (503).'));
-  it('anything else still gives one sentence', () => { expect(describeFailure(new Error('No route found')).message).toBe('No route found'); expect(describeFailure('boom').message).toBe('Something went wrong.'); });
+  it('a message written for people is kept, anything else is never shown raw', () => {
+    expect(describeFailure(new PlainError('No route found between those places.')).message).toBe('No route found between those places.');
+    expect(describeFailure(new Error('TypeError: undefined is not a function')).message).toBe('Something went wrong.');
+    expect(describeFailure('boom').message).toBe('Something went wrong.');
+  });
 });
 
 describe('fromStatus / fromFetchError', () => {
@@ -46,4 +50,21 @@ describe('RerouteGate', () => {
     for (let t = 0; t < 3_600_000; t += 1000) if (g.canStart(t)) { g.start(); g.done(t, true); calls++; }
     expect(calls / 3600).toBeLessThan(0.5);
   });
+});
+
+const OWNER_TEXT = 'fetch failed: java.net.UnknownHostException: Unable to resolve host "nav.frosttechnology.com.au": No address associated with hostname';
+describe('raw network exceptions never reach the screen', () => {
+  const PLAIN = 'Cannot reach the server. Check your connection.';
+  it('the exact text from the phone becomes the plain line', () => {
+    expect(fromFetchError(new Error(OWNER_TEXT))).toBeInstanceOf(NetworkError);
+    expect(describeFailure(fromFetchError(new Error(OWNER_TEXT))).message).toBe(PLAIN);
+    expect(describeFailure(new Error(OWNER_TEXT))).toMatchObject({ message: PLAIN, kind: 'offline', retry: true });
+  });
+  it.each(['java.net.UnknownHostException: x', 'Unable to resolve host "a.b"', 'getaddrinfo ENOTFOUND nav.example', 'java.net.ConnectException: Failed to connect', 'java.net.SocketTimeoutException: timeout', 'Network request failed'])('maps %s', (m) => {
+    expect(looksLikeNetworkError(new Error(m))).toBe(true);
+    expect(describeFailure(fromFetchError(new TypeError(m))).message).toBe(PLAIN);
+  });
+  it('our own typed errors pass through fromFetchError unchanged', () => { const e = new RateLimitedError(3); expect(fromFetchError(e)).toBe(e); });
+  it('an abort from our own timer is a timeout', () => expect(fromFetchError({ name: 'AbortError' })).toBeInstanceOf(TimeoutError));
+  it('odd non-network errors are generic, with no raw text', () => expect(describeFailure(new Error('Cannot read property foo of undefined')).message).toBe('Something went wrong.'));
 });

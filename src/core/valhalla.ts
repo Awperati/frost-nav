@@ -1,3 +1,4 @@
+import { PlainError } from './failure';
 // Builds Valhalla /route requests and maps the answer to our own shape. Open engine, OSM data only.
 import type { Mode, Place } from './intents';
 
@@ -36,7 +37,7 @@ export function decodePolyline6(str: string): [number, number][] {
 
 export function mapRoute(resp: any): Route {
   const trip = resp?.trip;
-  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new Error(resp?.error ?? 'no route found');
+  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new PlainError('No route found between those places.');
   const shape: [number, number][] = [];
   const maneuvers: Maneuver[] = [];
   for (const leg of trip.legs) {

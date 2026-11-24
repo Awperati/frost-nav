@@ -20,8 +20,7 @@ async function call(url: string, init: RequestInit, timeoutMs: number): Promise<
     if (bad) throw bad;
     return res;
   } catch (e) {
-    if (e instanceof Error && (e as { name?: string }).name !== "AbortError" && !(e instanceof TypeError)) throw e; // our own typed errors pass through
-    throw fromFetchError(e);
+    throw fromFetchError(e); // our own errors pass through unchanged, a raw network exception becomes NetworkError
   } finally { clearTimeout(timer); }
 }
 const post = (url: string, body: unknown, ms: number) => call(url, { method: "POST", headers: { "content-type": "application/json", ...authHeader() }, body: JSON.stringify(body) }, ms);

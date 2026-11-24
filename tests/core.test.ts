@@ -59,7 +59,7 @@ describe('valhalla', () => {
     const r = mapRoute({ trip: { status: 0, summary: { length: 1.234, time: 99.6 }, legs: [{ shape: '_p~iF~ps|U_ulLnnqC', maneuvers: [{ instruction: 'Turn left onto A St.', type: 15, length: 1.234, time: 99.6, begin_shape_index: 0, end_shape_index: 1 }] }] } });
     expect(r.distanceM).toBe(1234); expect(r.timeS).toBe(100); expect(r.maneuvers[0].text).toMatch(/Turn left/); expect(r.shape).toHaveLength(2);
   });
-  it('error response throws', () => expect(() => mapRoute({ error: 'No path could be found', trip: { status: 442, legs: [] } })).toThrow('No path'));
+  it('error response throws', () => expect(() => mapRoute({ error: 'No path could be found', trip: { status: 442, legs: [] } })).toThrow('No route found'));
 });
 
 describe('guidance', () => {
