@@ -191,31 +191,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   attempts.push(buildMatch(trimmed, true));
   if (toks.length > 2) attempts.push(buildMatch(toks.slice(0, -1), true));
 
-  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
-  let rows: any[] = [];
-  let used = '';
-  for (const m of [...new Set(attempts)]) {
-    try { rows = stmt.all(m) as any[]; } catch { rows = []; }
-    if (rows.length) {
-      used = m;
-      if (m === fast && slow !== fast && rows.length < 10) { // few whole-word matches: the last word may be unfinished, add those too
-        let more: any[] = []; try { more = stmt.all(slow) as any[]; } catch { more = []; }
-        const ids = new Set(rows.map((r) => r.id));
-        for (const r of more) if (!ids.has(r.id)) rows.push(r);
-      }
-      break;
-    }
-  }
-  // the possessive spelling is searched as well, not only when the plain one finds nothing ("mcdonalds" also matches the road McDonalds Road)
-  let possRows: any[] = [];
-  const typed = toks.join(' ');
-  if (possMatch && !rows.some((r) => r.name && tokens(r.name).join(' ') === typed)) { // skipped when a place is already named exactly what was typed (saves a slow phrase search)
-    try { possRows = stmt.all(possMatch) as any[]; } catch { possRows = []; }
-    const ids = new Set(rows.map((r) => r.id));
-    for (const r of possRows) if (!ids.has(r.id)) rows.push(r);
-    if (possRows.length) used ||= possMatch;
-  }
-  const have = new Set(rows.map((r) => r.id));
+  const have = new Set<number>();
   /** Text matches inside the growing radii around you (10 km, then 100 km; stops once NEAR_ENOUGH are found), not already in rows. */
   const nearRows = (match: string): any[] => {
     if (!near) return [];
@@ -237,6 +213,39 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     }
     return got;
   };
+  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
+  let rows: any[] = [];
+  let used = '';
+  // a house number and a position: look near you first (cheap, a few ms); a nationwide scan costs 300-600 ms on the Pi's disk. Only when the exact address is not near do we scan the country.
+  const numbered = toks.some((t) => /^d+[a-z]?$/.test(t));
+  if (near && numbered && dbVersion(db) >= 2) {
+    const nearHits = nearRows(fast);
+    const exact = nearHits.filter((r) => r.hn && r.street && String(r.hn).toLowerCase().split(/[-–]/).some((x) => toks.includes(x)) && tokens(r.street).every((t: string) => toks.includes(t)));
+    if (exact.length) { rows = nearHits; used = fast; for (const r of rows) have.add(r.id); }
+    else for (const r of nearHits) have.delete(r.id);
+  }
+  for (const m of used ? [] : [...new Set(attempts)]) {
+    try { rows = stmt.all(m) as any[]; } catch { rows = []; }
+    if (rows.length) {
+      used = m;
+      if (m === fast && slow !== fast && rows.length < 10) { // few whole-word matches: the last word may be unfinished, add those too
+        let more: any[] = []; try { more = stmt.all(slow) as any[]; } catch { more = []; }
+        const ids = new Set(rows.map((r) => r.id));
+        for (const r of more) if (!ids.has(r.id)) rows.push(r);
+      }
+      break;
+    }
+  }
+  // the possessive spelling is searched as well, not only when the plain one finds nothing ("mcdonalds" also matches the road McDonalds Road)
+  let possRows: any[] = [];
+  const typed = toks.join(' ');
+  if (possMatch && !rows.some((r) => r.name && tokens(r.name).join(' ') === typed)) { // skipped when a place is already named exactly what was typed (saves a slow phrase search)
+    try { possRows = stmt.all(possMatch) as any[]; } catch { possRows = []; }
+    const ids = new Set(rows.map((r) => r.id));
+    for (const r of possRows) if (!ids.has(r.id)) rows.push(r);
+    if (possRows.length) used ||= possMatch;
+  }
+  for (const r of rows) have.add(r.id);
   // the most important matches can all be far away ("coles" from Bondi): add the matches near you too. Fewer than CANDIDATES means nothing was cut off.
   if (near && used && rows.length >= CANDIDATES) rows.push(...nearRows(used));
   if (near && possMatch && possRows.length >= CANDIDATES) rows.push(...nearRows(possMatch));

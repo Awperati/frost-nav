@@ -341,3 +341,18 @@ describe('a street that exists is never swapped for a near spelling', () => {
     expect(search(mk([d_({ name: 'Circular Quay', imp: 0.5 })]), 'circular qu', null, 3)[0].name).toBe('Circular Quay');
   });
 });
+
+describe('numbered search near you skips the country-wide scan', () => {
+  const x = openDb(':memory:'); const b = new Builder(x);
+  b.add(d_({ hn: '5', street: 'King Street', locality: 'Perth', city: 'Perth', state: 'Western Australia', imp: 0.0001, lat: -31.95, lon: 115.86 }));
+  b.add(d_({ hn: '5', street: 'King Street', locality: 'Newtown', city: 'Sydney', state: 'New South Wales', imp: 0.01, lat: -33.89, lon: 151.18 }));
+  b.finish();
+  it('the near one comes first, even though the far one is more important', () => {
+    const r = search(x, '5 king street', { lat: -31.96, lon: 115.85 }, 5);
+    expect(r[0].city).toBe('Perth');
+  });
+  it('with no exact address near you, the far one is still found', () => {
+    const r = search(x, '5 king street', { lat: -21.14, lon: 149.19 }, 5);
+    expect(r.length).toBeGreaterThan(0);
+  });
+});
