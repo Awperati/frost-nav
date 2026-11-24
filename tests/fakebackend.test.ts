@@ -43,7 +43,8 @@ describe('the fake backend (testing only)', () => {
     expect(Math.abs(lat - moved.lat)).toBeLessThan(0.02); expect(Math.abs(lon - moved.lon)).toBeLessThan(0.02);
   });
   it('speed limits come back for the recorded driving routes and nothing (no sign) for others', () => {
-    const known = handle(req('POST', '/trace_attributes', { encoded_polyline: encodePolyline6(mater.shape) })); expect(mapSpeedLimits(known.json).length).toBeGreaterThan(3);
+    // exactly what the app does: plan the route, then ask for the limits of the shape it got
+    for (const r of [mater, airport]) { const got = mapRoute(handle(req('POST', '/route', { locations: [at(r), at(r, true)], costing: 'auto' })).json); const known = handle(req('POST', '/trace_attributes', { encoded_polyline: encodePolyline6(got.shape) })); expect(mapSpeedLimits(known.json).filter((l) => l.kph >= 40).length).toBeGreaterThan(1); }
     expect(mapSpeedLimits(handle(req('POST', '/trace_attributes', { encoded_polyline: 'xyz' })).json)).toEqual([]);
   });
   it('searches answer in the Photon shape, by name, prefix or part of a name; unknown words give no results', () => {

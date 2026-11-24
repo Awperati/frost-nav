@@ -28,11 +28,11 @@ const loopStart = ends('mackay-walk-loop5k').a; const iso: unknown[] = [];
 for (const km of [0.9, 1.5, 3]) iso.push({ start: loopStart, km, answer: await post('/isochrone', { locations: [{ lat: loopStart.lat, lon: loopStart.lon }], costing: 'pedestrian', contours: [{ distance: km }], polygons: false, denoise: 0.2, generalize: 20 }) });
 writeFileSync(join(out, 'isochrones.json'), JSON.stringify(iso));
 
-// speed limits for each driving route, keyed by the polyline the app would send
+// speed limits for each recorded driving route, keyed by the polyline the app sends (it re-encodes the route's own shape, which is the leg's shape string)
 const traces: Record<string, unknown> = {};
-function encode(shape: [number, number][]) { let o = '', pLat = 0, pLon = 0; const enc = (v: number) => { let n = v < 0 ? ~(v << 1) : v << 1, s = ''; while (n >= 0x20) { s += String.fromCharCode((0x20 | (n & 0x1f)) + 63); n >>= 5; } return s + String.fromCharCode(n + 63); }; for (const [lon, lat] of shape) { const la = Math.round(lat * 1e6), lo = Math.round(lon * 1e6); o += enc(la - pLat) + enc(lo - pLon); pLat = la; pLon = lo; } return o; }
-for (const n of ['mackay-drive-mater', 'mackay-drive-airport', 'mackay-drive-short']) {
-  const poly = encode(fixture(n).shape);
+for (const r of routes as { costing: string; answer: any }[]) {
+  if (r.costing !== 'auto') continue;
+  const poly: string = r.answer.trip.legs.map((l: { shape: string }) => l.shape).join('');
   traces[poly] = await post('/trace_attributes', { encoded_polyline: poly, costing: 'auto', shape_match: 'edge_walk', filters: { attributes: ['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } });
 }
 writeFileSync(join(out, 'traces.json'), JSON.stringify(traces));
