@@ -103,6 +103,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // GPS: position, smoothed heading, speed. How hard it works depends on whether a trip is on and whether the app is in front (core/gps.ts).
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   useEffect(() => { const s = AppState.addEventListener('change', (st) => setAppActive(st === 'active')); return () => s.remove(); }, []);
+  const askedLocation = useRef(false);
   const plan = gpsPlan(!!route, appActive), planKey = JSON.stringify(plan);
   useEffect(() => {
     if (!plan.watch) return;
@@ -110,9 +111,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     let compass: Location.LocationSubscription | undefined;
     let gone = false;
     (async () => {
-      const ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted';
+      // Ask only when not yet allowed, and only once per run: the permission screen itself makes the app inactive, which restarts this effect (a loop of screens).
+      let ok = (await Location.getForegroundPermissionsAsync()).status === 'granted';
+      if (!ok && !askedLocation.current) { askedLocation.current = true; ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted'; }
       if (!ok) return setMsg('Location permission is needed');
-      sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.Balanced, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
+      sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
         speed.current = l.coords.speed ?? 0;
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));

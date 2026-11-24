@@ -18,3 +18,5 @@ server/deploy-copy.log
 server/geocoder/data/
 server/geocoder/node_modules/
 assets/*.html
+
+modules/*/android/build/

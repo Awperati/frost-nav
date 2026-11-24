@@ -52,6 +52,12 @@ describe('the service wrapper', () => {
     rn.check.mockResolvedValueOnce(false); rn.request.mockResolvedValueOnce('denied'); expect(await askNotificationPermission()).toBe(false);
     rn.check.mockRejectedValueOnce(new Error('x')); expect(await askNotificationPermission()).toBe(false);
   });
+  it('two asks at the same moment make one question, not two screens', async () => {
+    rn.check.mockResolvedValue(false); let answer: (v: string) => void = () => {}; rn.request.mockReturnValueOnce(new Promise<string>((r) => { answer = r; }));
+    const a = askNotificationPermission(), b = askNotificationPermission(); await Promise.resolve(); await Promise.resolve(); answer('granted');
+    expect(await a).toBe(true); expect(await b).toBe(true); expect(rn.request).toHaveBeenCalledTimes(1);
+    rn.check.mockResolvedValue(true); expect(await askNotificationPermission()).toBe(true);
+  });
   it('Android 12 and earlier, and other platforms, never ask', async () => {
     rn.version = 32; expect(await askNotificationPermission()).toBe(true); rn.version = 34; rn.os = 'ios'; expect(await askNotificationPermission()).toBe(true); expect(rn.check).not.toHaveBeenCalled(); expect(rn.request).not.toHaveBeenCalled();
   });

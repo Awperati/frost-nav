@@ -7,14 +7,19 @@ interface Native { show(title: string, text: string): boolean; stop(): boolean; 
 const native = requireOptionalNativeModule<Native>('TripService');
 
 /** Android 13 and later ask before showing a notification. Asked once; refusing does not stop the trip (the keep-alive still runs). */
-export async function askNotificationPermission(): Promise<boolean> {
-  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return true;
-  try {
-    const perm = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-    if (await PermissionsAndroid.check(perm)) return true;
-    return (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED;
-  } catch { return false; }
+export function askNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return Promise.resolve(true);
+  // One question at a time: two requests at once opened two permission screens and Android closed the app.
+  inFlight ??= (async () => {
+    try {
+      const perm = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (await PermissionsAndroid.check(perm)) return true;
+      return (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED;
+    } catch { return false; }
+  })().finally(() => { inFlight = null; });
+  return inFlight;
 }
+let inFlight: Promise<boolean> | null = null;
 
 export const tripService = {
   /** Start the service, or change its notification. */
