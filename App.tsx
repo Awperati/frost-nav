@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
+import { Camera, GeoJSONSource, Layer, Map, Marker } from '@maplibre/maplibre-react-native';
+import { destinationMarker } from './src/core/marker';
 import * as Location from 'expo-location';
 import { initVoice, say, setMuted } from './src/voice';
 import * as Linking from 'expo-linking';
@@ -265,6 +266,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => tripService.onStop(() => endTripRef.current()), []);
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
+  const destPin = destinationMarker(route?.shape, dest);
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
@@ -281,6 +283,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 15 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
             <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 9 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
           </GeoJSONSource>
+        )}
+        {destPin && (
+          <Marker id="dest" lngLat={[destPin.lon, destPin.lat]} anchor="bottom">
+            <View style={s.pinWrap} accessible={false} importantForAccessibility="no-hide-descendants">
+              {!!destPin.text && <View style={s.pinLabel}><Text style={s.pinLabelText}>{destPin.text}</Text></View>}
+              <View style={s.pinDot} />
+            </View>
+          </Marker>
         )}
         <PuckLayers target={shown} heading={course} zoom={FOLLOW.zoom[mode]} />
       </Map>
@@ -433,6 +443,10 @@ const s = StyleSheet.create({
   limitNum: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
   limitSub: { color: c.iceLine, fontSize: 10, marginTop: -2 },
   limitSubOver: { color: c.error, fontWeight: '700' },
+  pinWrap: { alignItems: 'center' },
+  pinLabel: { backgroundColor: c.navy, borderColor: c.ice, borderWidth: 2, borderRadius: radius.card, paddingVertical: 2, paddingHorizontal: 8, marginBottom: 2 },
+  pinLabelText: { color: c.ice, fontWeight: '700', fontSize: 15 },
+  pinDot: { width: 16, height: 16, borderRadius: 8, backgroundColor: ROUTE_COLOR, borderColor: c.navy, borderWidth: 3 },
   compassNote: { position: 'absolute', left: space.pad, maxWidth: '60%', backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, paddingVertical: 6, paddingHorizontal: 10 },
   compassNoteText: { color: c.muted, fontSize: 13 },
   endBtn: { backgroundColor: c.iceDeep, paddingHorizontal: 28 },
