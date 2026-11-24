@@ -15,6 +15,8 @@ import { formatDistance, worthSearching, type SearchResult } from './src/core/ge
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
+import { clearTrip, loadTrip, saveTrip } from './src/tripStore';
+import { makeTrip, resumeText, type TripRecord } from './src/core/trip';
 import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
@@ -81,6 +83,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [dest, setDest] = useState<Place | null>(null);
   const [pickup, setPickup] = useState<Place | null>(null); // set by a Flash link: route starts here, not at the GPS fix
   useEffect(() => { if (dest) updatePlaces((s) => addRecent(s, dest)); }, [dest]);
+  // A trip that was on the screen when Android killed the app: offer to carry on (see core/trip.ts). Nothing is offered while a trip or destination is already set.
+  const [resume, setResume] = useState<TripRecord | null>(null);
+  useEffect(() => { loadTrip().then((t) => setResume((cur) => cur ?? t)); }, []);
+  const resumeTrip = () => { if (!resume) return; setMode(resume.mode); setPickup(null); setDest(resume.dest); setResume(null); };
+  const dismissResume = () => { setResume(null); clearTrip(); };
   const said = useRef(new Set<string>());
   const posRef = useRef<Place | null>(null);
   const [q, setQ] = useState('');
@@ -161,6 +168,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const gate = useRef(new RerouteGate());
   useEffect(() => {
     signInGate.current.setTrip(!!route);
+    if (route) { const end = route.shape[route.shape.length - 1]; saveTrip(makeTrip(mode, dest ?? route.target ?? { lat: end[1], lon: end[0], label: 'the start of your loop' }, Date.now())); } // so a kill does not lose it
     tracker.current = route ? new RouteTracker(route, TRACKER_DEFAULTS[mode]) : null;
     setProg(null); setLimits([]);
     if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch((e) => { if (describeFailure(e).signIn) fail(e); }); // no limits is fine, a dead login is not
@@ -177,7 +185,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       const label = dest?.label ?? route.target?.label ?? 'Your destination';
       const trip = formatTrip(tripStart.current ? (Date.now() - tripStart.current) / 1000 : route.timeS);
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
-      tripStart.current = null;
+      tripStart.current = null; clearTrip();
       tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
       setArrivedCard({ label, trip }); tripEnded();
       return;
@@ -213,7 +221,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
-  const endTrip = () => { tripStart.current = null; tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); tripEnded(); };
+  const endTrip = () => { tripStart.current = null; clearTrip(); tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); tripEnded(); };
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
@@ -270,6 +278,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               </>
             )}
           </>
+        )}
+        {!!resume && !navigating && !dest && (
+          <View>
+            <Text style={s.instr}>{resumeText(resume)}</Text>
+            <View style={[s.row, { marginTop: 8 }]}>
+              <Pressable onPress={resumeTrip} accessibilityRole="button" accessibilityLabel="Resume the trip" style={[s.chip, s.endBtn]}><Text style={s.endText}>Resume</Text></Pressable>
+              <Pressable onPress={dismissResume} accessibilityRole="button" accessibilityLabel="Forget the trip" style={s.chip}><Text style={s.chipText}>No thanks</Text></Pressable>
+            </View>
+          </View>
         )}
         {arrivedCard ? (
           <View accessibilityLiveRegion="polite">
