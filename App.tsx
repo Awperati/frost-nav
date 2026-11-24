@@ -25,7 +25,8 @@ import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
 import { cameraBearing, compassFollow, compassReading, followPadding, smoothHeading, usableHeading } from './src/core/camera';
 import { formatTrip } from './src/core/arrival';
-import { GPS_UPDATES, arrowHeading, remainingLine } from './src/core/puck';
+import { arrowHeading, remainingLine } from './src/core/puck';
+import { gpsPlan } from './src/core/gps';
 import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
 import { loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, voiceLabel } from './src/core/a11y';
@@ -97,29 +98,35 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   posRef.current = pos;
   const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
 
-  // GPS: position, smoothed heading, speed.
+  // GPS: position, smoothed heading, speed. How hard it works depends on whether a trip is on and whether the app is in front (core/gps.ts).
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  useEffect(() => { const s = AppState.addEventListener('change', (st) => setAppActive(st === 'active')); return () => s.remove(); }, []);
+  const plan = gpsPlan(!!route, appActive), planKey = JSON.stringify(plan);
   useEffect(() => {
+    if (!plan.watch) return;
     let sub: Location.LocationSubscription | undefined;
     let compass: Location.LocationSubscription | undefined;
     let gone = false;
     (async () => {
       const ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted';
       if (!ok) return setMsg('Location permission is needed');
-      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, ...GPS_UPDATES }, (l) => {
+      sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.Balanced, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
         speed.current = l.coords.speed ?? 0;
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));
         setCourse((h) => arrowHeading(h, l.coords.heading, l.coords.speed));
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
+      if (gone) { sub.remove(); return; }
       // Slow or stopped: the GPS course is noise, so the map follows the phone's compass instead.
+      if (!plan.compass) return;
       try {
         const c = await Location.watchHeadingAsync((hd) => setHeading((h) => compassFollow(h, compassReading(hd.trueHeading, hd.magHeading), speed.current)));
         if (gone) c.remove(); else compass = c;
       } catch { /* no compass on this phone: GPS course only */ }
     })();
     return () => { gone = true; sub?.remove(); compass?.remove(); };
-  }, []);
+  }, [planKey]);
 
   // Incoming links: geo:, google.navigation:, shares and the Flash pickup -> drop-off link.
   useEffect(() => {
