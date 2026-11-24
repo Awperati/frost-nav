@@ -1,0 +1,119 @@
+// Small offline geocoder: SQLite FTS5 over Australian places, streets and house numbers (OpenStreetMap data).
+// Documents are stored most-important-first, so a rowid-ordered FTS scan stops after the first few matches
+// instead of scoring millions of addresses. No network, no Google data.
+import type { DatabaseSync } from 'node:sqlite';
+
+export interface Doc {
+  name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
+  lat: number; lon: number; imp: number; kind: string;
+}
+export interface Hit extends Doc { id: number; score: number }
+
+export function openDb(path: string, readOnly = false): DatabaseSync {
+  const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+  return new DB(path, { readOnly });
+}
+
+const STAGE = `CREATE TABLE IF NOT EXISTS stage (name TEXT, hn TEXT, street TEXT, locality TEXT, city TEXT, state TEXT, postcode TEXT, lat REAL, lon REAL, imp REAL, kind TEXT)`;
+
+/** Collects documents, then orders them by importance and builds the search index. */
+export class Builder {
+  db: DatabaseSync; private ins; count = 0;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+    db.exec(STAGE);
+    this.ins = db.prepare('INSERT INTO stage VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  }
+  add(d: Doc) {
+    this.ins.run(d.name, d.hn, d.street, d.locality, d.city, d.state, d.postcode, d.lat, d.lon, d.imp, d.kind);
+    this.count++;
+  }
+  begin() { this.db.exec('BEGIN'); }
+  commit() { this.db.exec('COMMIT'); }
+  /** places.id = rank order (1 = most important); fts rowid = places.id. */
+  finish() {
+    const db = this.db;
+    db.exec(`
+      DROP TABLE IF EXISTS fts; DROP TABLE IF EXISTS places;
+      CREATE TABLE places (id INTEGER PRIMARY KEY, name TEXT, hn TEXT, street TEXT, locality TEXT, city TEXT, state TEXT, postcode TEXT, lat REAL, lon REAL, imp REAL, kind TEXT);
+      INSERT INTO places (name, hn, street, locality, city, state, postcode, lat, lon, imp, kind)
+        SELECT name, hn, street, locality, city, state, postcode, lat, lon, imp, kind FROM stage ORDER BY imp DESC;
+      DROP TABLE stage;
+      CREATE VIRTUAL TABLE fts USING fts5(text, content='', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
+      INSERT INTO fts (rowid, text)
+        SELECT id, trim(name || ' ' || hn || ' ' || street || ' ' || locality || ' ' || city || ' ' || postcode || ' ' || CASE WHEN street = '' THEN state ELSE '' END) FROM places;
+      INSERT INTO fts(fts) VALUES ('optimize');
+    `);
+  }
+}
+
+/** Lowercase words and numbers from what the person typed. */
+export function tokens(q: string): string[] {
+  return (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+}
+/** FTS5 query: every word must match; the last word may be unfinished (prefix). */
+export function buildMatch(toks: string[], prefixAll = false): string {
+  return toks.map((t, i) => `"${t}"${prefixAll || i === toks.length - 1 ? '*' : ''}`).join(' ');
+}
+
+const rad = (d: number) => (d * Math.PI) / 180;
+export function km(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const x = rad(bLon - aLon) * Math.cos(rad((aLat + bLat) / 2)), y = rad(bLat - aLat);
+  return Math.hypot(x, y) * 6371;
+}
+
+export interface Near { lat: number; lon: number }
+
+export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
+  const toks = tokens(q);
+  if (!toks.length) return [];
+  const attempts: string[] = [buildMatch(toks)];
+  if (toks.length > 1) attempts.push(buildMatch(toks, true));
+  // cheap typo help: drop the last letter of long words (Circulr -> Circul*), then the last word altogether
+  const trimmed = toks.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
+  attempts.push(buildMatch(trimmed, true));
+  if (toks.length > 2) attempts.push(buildMatch(toks.slice(0, -1), true));
+
+  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT 80');
+  let rows: any[] = [];
+  for (const m of [...new Set(attempts)]) {
+    try { rows = stmt.all(m) as any[]; } catch { rows = []; }
+    if (rows.length) break;
+  }
+  const lq = toks.join(' ');
+  const hits = rows.map((r): Hit => {
+    const title = `${r.name} ${r.hn} ${r.street}`.toLowerCase();
+    let score = Math.log10(1 + r.imp * 1000); // importance prior, 0..~3
+    if (r.name && toks.every((t) => r.name.toLowerCase().includes(t))) score += 1.5; // the name itself matches
+    if (r.name && r.name.toLowerCase().startsWith(lq)) score += 1; // typed the start of the name
+    if (title.includes(lq)) score += 0.5;
+    if (near) score += 2 / (1 + km(near.lat, near.lon, r.lat, r.lon) / 15); // closer is better, gently
+    return { ...r, score };
+  });
+  hits.sort((a, b) => b.score - a.score);
+  // drop duplicates (same name in the same place)
+  const seen = new Set<string>(), out: Hit[] = [];
+  for (const h of hits) {
+    const key = `${h.name}|${h.hn}|${h.street}|${h.city}`;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(h);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Same shape as Photon's answer, so the app and Caddy path stay as they are. */
+export function toGeoJson(hits: Hit[]) {
+  return {
+    type: 'FeatureCollection',
+    features: hits.map((h) => ({
+      type: 'Feature',
+      properties: {
+        ...(h.name ? { name: h.name } : {}), ...(h.hn ? { housenumber: h.hn } : {}), ...(h.street ? { street: h.street } : {}),
+        ...(h.locality ? { locality: h.locality } : {}), ...(h.city ? { city: h.city } : {}), ...(h.state ? { state: h.state } : {}),
+        ...(h.postcode ? { postcode: h.postcode } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '',
+      },
+      geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
+    })),
+  };
+}

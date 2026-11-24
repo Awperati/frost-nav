@@ -117,3 +117,15 @@ export function openDb(path: string): DatabaseSync {
   const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
   return new DB(path);
 }
+
+/** What enrolment prints under the QR code. Default: nothing extra. With --show-secret: the typed secret for a password manager. */
+export function secretDisplay(totp: OTPAuth.TOTP, showSecret: boolean): string {
+  if (!showSecret) return "";
+  return [
+    "",
+    "Authenticator link: " + totp.toString(),
+    "Secret (base32):    " + totp.secret.base32,
+    "Keep this secret only in your password manager (KeePassXC or Frost Keys). Do not paste it anywhere else.",
+    "",
+  ].join('\n');
+}

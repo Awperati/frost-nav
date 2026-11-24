@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Auth, newTotp, openDb } from '../src/core.ts';
+import { Auth, newTotp, openDb, secretDisplay } from '../src/core.ts';
 
 // Throwaway test identity, generated here, used only against an in-memory database.
 const USER = 'tester', PASS = 'correct horse battery staple';
@@ -99,5 +99,20 @@ describe('enrolment rules', () => {
   it('passwords are stored as argon2id', () => {
     const r = auth.db.prepare('SELECT pass_hash FROM users').get() as { pass_hash: string };
     expect(r.pass_hash.startsWith('$argon2id$')).toBe(true);
+  });
+});
+
+describe("enrolment secret display", () => {
+  const totp = newTotp("someone");
+  it("prints nothing extra by default", () => expect(secretDisplay(totp, false)).toBe(""));
+  it("with --show-secret prints the link, the base32 secret and a warning", () => {
+    const out = secretDisplay(totp, true);
+    expect(out).toContain("otpauth://totp/");
+    expect(out).toContain(totp.secret.base32);
+    expect(out).toMatch(/Do not paste it anywhere else/);
+  });
+  it("the shown secret makes the same codes as the QR", () => {
+    const shown = /Secret \(base32\):\s+(\S+)/.exec(secretDisplay(totp, true))![1];
+    expect(newTotp("someone", shown).generate({ timestamp: 1_700_000_000_000 })).toBe(totp.generate({ timestamp: 1_700_000_000_000 }));
   });
 });

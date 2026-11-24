@@ -1,0 +1,8 @@
+{
+  "name": "frost-nav-geocoder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "vitest run", "build-index": "node --max-old-space-size=4096 src/build.ts", "start": "node src/server.ts" },
+  "devDependencies": { "vitest": "^2.1.0", "@types/node": "^24.0.0" }
+}

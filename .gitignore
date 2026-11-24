@@ -14,3 +14,6 @@ server/auth-data/
 server/valhalla/
 server/au/
 server/photon/
+server/deploy-copy.log
+server/geocoder/data/
+server/geocoder/node_modules/
