@@ -64,3 +64,33 @@ describe('the destination pin stays clear of the speed sign', () => {
     expect(app).toContain('mapRef.current.project([destPin.lon, destPin.lat])'); expect(app).toContain("signSide === 'left'"); expect(app).toContain("signSide === 'faded'"); expect(app).toContain("signSide === 'left' ? { left: space.pad } : { right: space.pad }"); expect(app).not.toContain("limit: { position: 'absolute', right"); // one side only: both set would stretch the sign across the screen
   });
 });
+
+import { FIT_MIN_ZOOM, fitZoom } from '../src/core/camera';
+import { destination } from '../src/core/loop';
+describe('the camera keeps the destination pin on the map near the end', () => {
+  const you = { lat: -21.1635, lon: 149.19 }, W = 411, H = 890, TOP = 140, BOTTOM = 110, Z = 17.2;
+  const at = (bearing: number, m: number, dir: number) => destination(you, dir, m);
+  it('a pin well ahead of a heading-up map, or far away, changes nothing', () => {
+    expect(fitZoom(Z, you, at(90, 150, 90), 90, W, H, TOP, BOTTOM)).toBe(Z); // straight ahead, 150 m
+    expect(fitZoom(Z, you, at(0, 800, 0), 0, W, H, TOP, BOTTOM)).toBe(Z); // far
+    expect(fitZoom(Z, null, at(0, 100, 0), 0, W, H, TOP, BOTTOM)).toBe(Z);
+  });
+  it('a pin 100 m to the side (north-up, east) would sit at the edge: the map zooms out until it is inside', () => {
+    const z = fitZoom(Z, you, at(0, 100, 90), 0, W, H, TOP, BOTTOM); expect(z).toBeLessThan(Z); expect(z).toBeGreaterThanOrEqual(FIT_MIN_ZOOM);
+    const o = toPixelsAt(at(0, 100, 90), z); expect(Math.abs(o.x)).toBeLessThanOrEqual(W / 2 - 16 + 0.5);
+  });
+  it('the number tag above the pin also stays under the top panel', () => {
+    const z = fitZoom(Z, you, at(0, 190, 0), 0, W, H, TOP + 200, BOTTOM); expect(z).toBeLessThan(Z);
+  });
+  it('eases in: nothing at 300 m, the whole move within 200 m', () => {
+    const z300 = fitZoom(Z, you, at(0, 299, 90), 0, W, H, TOP, BOTTOM), z250 = fitZoom(Z, you, at(0, 250, 90), 0, W, H, TOP, BOTTOM), z150 = fitZoom(Z, you, at(0, 150, 90), 0, W, H, TOP, BOTTOM);
+    expect(z300).toBeGreaterThan(z250 - 1e-9); expect(z300).toBeGreaterThan(Z - 0.2); expect(z150).toBeLessThan(Z);
+  });
+  it('is wired in App from the pin, the bearing and the panel heights', () => {
+    const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
+    expect(app).toContain('fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, topH, bottomH)');
+  });
+});
+import { metresPerPixel, toPixels } from '../src/core/houseLabels';
+const toPixelsAt = (p: { lat: number; lon: number }, z: number) => toPixels(p, { lat: -21.1635, lon: 149.19 }, z, 0);
+void metresPerPixel;

@@ -28,7 +28,7 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { cameraBearing, compassReading, followPadding, speedSignSide } from './src/core/camera';
+import { cameraBearing, compassReading, fitZoom, followPadding, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip } from './src/core/arrival';
@@ -287,7 +287,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const destPin = destinationMarker(route?.shape, dest);
-  const zoomNow = cameraZoom(FOLLOW.zoom[mode], dest?.street && prog ? prog.remainingM : null); // close to a numbered address the camera comes in far enough to show house numbers
+  const zoomBase = cameraZoom(FOLLOW.zoom[mode], dest?.street && prog ? prog.remainingM : null); // close to a numbered address the camera comes in far enough to show house numbers
+  const zoomNow = fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, topH, bottomH); // within 200 m the camera backs off just enough to keep the pin in view
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
   // The speed sign steps aside (to the left, or fades) when the destination pin comes up under it.
   const [pinPx, setPinPx] = useState<{ x: number; y: number } | null>(null);
