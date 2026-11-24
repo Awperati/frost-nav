@@ -10,15 +10,15 @@ const arrive = (type = 4): Maneuver => ({ text: 'You have arrived at your destin
 const turn: Maneuver = { text: 'Turn left onto Bridge Road.', type: 15, lengthM: 100, timeS: 10, shapeStart: 3, shapeEnd: 4 };
 
 describe('the banner says "arrived" only at the real arrival', () => {
-  it('an arrival maneuver still more than 30 m ahead reads "Destination in ..."', () => {
+  it('an arrival maneuver not yet reached reads "Destination in ..."', () => {
     expect(ARRIVE_NEAR_M).toBe(30);
     expect(bannerText(arrive(), 100)).toBe('Destination in 100 m');
     expect(bannerText(arrive(5), 1500)).toBe('Destination in 1.5 km');
     expect(bannerText(arrive(6), 31)).toBe('Destination in 30 m');
   });
-  it('within 30 m, and for every other maneuver, the maneuver keeps its own words', () => {
-    expect(bannerText(arrive(), 30)).toBe('You have arrived at your destination.');
-    expect(bannerText(arrive(), 5)).toBe('You have arrived at your destination.');
+  it('within 30 m it still waits for the real arrival, and every other maneuver keeps its own words', () => {
+    expect(bannerText(arrive(), 30)).toBe('Destination in 30 m'); // the arrival card takes over at the real arrival
+    expect(bannerText(arrive(), 5)).toBe('Destination in 10 m');
     expect(bannerText(turn, 100)).toBe('Turn left onto Bridge Road.');
     expect(arrivalAhead(turn, 500)).toBe(false); expect(arrivalAhead(null, 500)).toBe(false);
   });
@@ -30,7 +30,7 @@ describe('the banner says "arrived" only at the real arrival', () => {
     expect(turnLabel(150, 450, true)).toBe('100 metres to the destination, 0.5 kilometres left');
     expect(turnLabel(150, 150)).toContain('to the next turn');
     expect(noticeText('49 Bridge Road', arrive(), 100).text).toBe('Destination in 100 m');
-    expect(noticeText('49 Bridge Road', arrive(), 20).text).toBe('20 m · You have arrived at your destination');
+    expect(noticeText('49 Bridge Road', arrive(), 20).text).toBe('Destination in 20 m');
     expect(noticeText('x', { text: 'Turn left.' }, 100).text).toBe('100 m · Turn left');
   });
   it('the voice does not say "you have arrived" 400 m or 150 m out', () => {

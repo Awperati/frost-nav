@@ -39,13 +39,13 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
 }
 /** Valhalla's arrive maneuvers: arrive, arrive right, arrive left. */
 export const isArrive = (m: Pick<Maneuver, 'type'>) => m.type >= 4 && m.type <= 6;
-/** Farther than this from the end of the route, the banner does not say "You have arrived". */
-export const ARRIVE_NEAR_M = 30;
+/** About where the voice says "you have arrived". */
+export const ARRIVE_NEAR_M = 30; // the voice says "you have arrived" from about here; the banner waits for the real arrival (a numbered address arrives within 12 m)
 export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
-/** True when the next maneuver is the arrival but it is still well ahead. */
-export const arrivalAhead = (next: Pick<Maneuver, 'type'> | null | undefined, distM: number | null | undefined) => !!next && isArrive(next) && typeof distM === 'number' && distM > ARRIVE_NEAR_M;
-/** The big line of the banner: the maneuver's own words, except an arrival that is still ahead. */
-export const bannerText = (next: Pick<Maneuver, 'type' | 'text'>, distM: number | null | undefined) => (arrivalAhead(next, distM) ? `Destination in ${fmtDist(distM as number)}` : next.text);
+/** True when the next maneuver is the arrival and we are not there yet (the arrival card takes over at the real arrival). */
+export const arrivalAhead = (next: Pick<Maneuver, 'type'> | null | undefined, distM: number | null | undefined) => !!next && isArrive(next) && typeof distM === 'number';
+/** The big line of the banner: the maneuver's own words, except the arrival, which reads "Destination in X m" until the real arrival. */
+export const bannerText = (next: Pick<Maneuver, 'type' | 'text'>, distM: number | null | undefined) => (arrivalAhead(next, distM) ? `Destination in ${fmtDist(Math.max(10, distM as number))}` : next.text);
 /** The small line under it. */
 export const tripLine = (next: Pick<Maneuver, 'type'> | null, distM: number, remainingM: number) => `${arrivalAhead(next, distM) ? '' : `${fmtDist(distM)} to the next turn, `}${(remainingM / 1000).toFixed(1)} km left`;
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
