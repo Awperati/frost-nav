@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
-import * as Speech from 'expo-speech';
+import { initVoice, say, setMuted } from './src/voice';
 import * as Linking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
@@ -109,24 +109,27 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const p = t.update(pos);
     setProg(p);
     if (p.state === 'arrived') {
-      Speech.stop(); Speech.speak('You have arrived.', { language: 'en-AU' });
+      say('You have arrived.', true);
       tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg('You have arrived');
       return;
     }
     if (p.state === 'off' && Date.now() - lastReroute.current > 8000) {
       lastReroute.current = Date.now();
       const end = route.shape[route.shape.length - 1];
-      Speech.stop(); Speech.speak('Rerouting.', { language: 'en-AU' });
+      say('Rerouting.', true);
       fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
       return;
     }
     if (p.next) {
       const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current);
-      if (pr) { if (pr.at === 'now') Speech.stop(); /* drop a late earlier prompt so the turn call is heard on time */ Speech.speak(pr.text, { language: 'en-AU' }); }
+      if (pr) say(pr.text, pr.at === 'now');
     }
   }, [pos]);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  useEffect(() => { initVoice().then(setVoiceMuted); }, []);
+  const toggleVoice = () => { const m = !voiceMuted; setVoiceMuted(m); setMuted(m); };
   const navigating = !!route;
   const shown = pos && navigating && prog?.state === 'on' ? prog.snapped : pos; // while on the route the dot and camera sit on the line
   const kmh = Math.round(speed.current * 3.6);
@@ -189,6 +192,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {navigating ? (
           <View style={s.row}>
             <Pressable onPress={endTrip} style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
+            <Pressable onPress={toggleVoice} accessibilityLabel={voiceMuted ? 'Voice off, tap to turn on' : 'Voice on, tap to mute'} style={s.chip}><Text style={s.chipText}>{voiceMuted ? 'Voice off' : 'Voice on'}</Text></Pressable>
             <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
           </View>
         ) : (

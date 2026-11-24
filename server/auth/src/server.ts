@@ -48,4 +48,4 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/auth/health') return send(res, 200, { ok: true });
     send(res, 404, { error: 'not found' });
   } catch { send(res, 400, { error: 'bad request' }); }
-}).listen(8081, '0.0.0.0', () => console.log('frost-nav-auth listening on 8081'));
+}).listen(Number(process.env.PORT ?? 8081), '0.0.0.0', () => console.log('frost-nav-auth listening'));
