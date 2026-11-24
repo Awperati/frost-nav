@@ -23,11 +23,11 @@ export default function LoginScreen({ onDone }: { onDone: () => void }) {
       <Image source={require('../assets/logo.png')} style={s.logo} accessibilityLabel="Frost Nav logo" />
       <Text style={s.h1}>Frost Nav</Text>
       <Text style={s.body}>Sign in with your username, password and the 6-digit code from your authenticator app.</Text>
-      <TextInput style={s.input} placeholder="Username" placeholderTextColor={c.placeholder} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} />
-      <TextInput style={s.input} placeholder="Password" placeholderTextColor={c.placeholder} secureTextEntry autoCapitalize="none" value={password} onChangeText={setPassword} />
-      <TextInput style={s.input} placeholder="6-digit code" placeholderTextColor={c.placeholder} keyboardType="number-pad" maxLength={7} value={code} onChangeText={setCode} onSubmitEditing={() => ready && submit()} />
-      {!!err && <Text style={s.err}>{err}</Text>}
-      <Pressable disabled={!ready} onPress={submit} style={[s.button, !ready && { opacity: disabledOpacity }]}>
+      <TextInput style={s.input} accessibilityLabel="Username" autoComplete="username" textContentType="username" placeholder="Username" placeholderTextColor={c.placeholder} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} />
+      <TextInput style={s.input} accessibilityLabel="Password" autoComplete="current-password" textContentType="password" placeholder="Password" placeholderTextColor={c.placeholder} secureTextEntry autoCapitalize="none" value={password} onChangeText={setPassword} />
+      <TextInput style={s.input} accessibilityLabel="6-digit code from your authenticator app" autoComplete="one-time-code" textContentType="oneTimeCode" placeholder="6-digit code" placeholderTextColor={c.placeholder} keyboardType="number-pad" maxLength={7} value={code} onChangeText={setCode} onSubmitEditing={() => ready && submit()} />
+      {!!err && <Text style={s.err} accessibilityRole="alert" accessibilityLiveRegion="assertive">{err}</Text>}
+      <Pressable disabled={!ready} onPress={submit} accessibilityRole="button" accessibilityLabel={busy ? 'Signing in' : 'Sign in'} accessibilityState={{ disabled: !ready, busy }} style={[s.button, !ready && { opacity: disabledOpacity }]}>
         {busy ? <ActivityIndicator color={c.navy} /> : <Text style={s.buttonText}>Sign in</Text>}
       </Pressable>
     </View>

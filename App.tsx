@@ -26,6 +26,7 @@ import { formatTrip } from './src/core/arrival';
 import { GPS_UPDATES, arrowHeading, remainingLine } from './src/core/puck';
 import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
+import { loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
 
 const MODES: Mode[] = ['drive', 'walk', 'run'];
@@ -203,6 +204,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), 8000); return () => clearTimeout(t); }, [arrivedCard]);
   useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bottomH, setBottomH] = useState(110); // height of the bottom panel plus its margin: the speed sign and the menu sit above it, however big the text is
   const [voiceMuted, setVoiceMuted] = useState(false);
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
   const toggleVoice = () => { const m = !voiceMuted; setVoiceMuted(m); setMuted(m); };
@@ -237,13 +239,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       <View style={s.top}>
         {!navigating && (
           <>
-            <TextInput style={s.search} placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
+            <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
             {!!results.length && (
               <ScrollView style={{ maxHeight: Math.round(height * 0.5) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator>
             {results.map((r, i) => (
-              <Pressable key={i} style={s.result} onPress={() => chooseDest(r.place)}>
+              <Pressable key={i} style={s.result} onPress={() => chooseDest(r.place)} accessibilityRole="button" accessibilityLabel={resultLabel(r.title, r.subtitle, r.distM !== undefined ? formatDistance(r.distM) : undefined)}>
                 <View style={s.resultRow}>
-                  <Text style={[s.resultTitle, { flex: 1 }]} numberOfLines={1}>{r.title}</Text>
+                  <Text style={[s.resultTitle, { flex: 1 }]} numberOfLines={2}>{r.title}</Text>
                   {r.distM !== undefined && <Text style={s.resultDist}>{formatDistance(r.distM)}</Text>}
                 </View>
                 {!!r.subtitle && <Text style={s.resultSub}>{r.subtitle}</Text>}
@@ -255,13 +257,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               <>
                 <View style={s.row}>
                   {(['home', 'work'] as const).map((slot) => (
-                    <Pressable key={slot} onPress={() => slotTap(slot)} onLongPress={() => startSaving(slot)} style={[s.chip, saving === slot && { borderColor: c.iceDeep }]}>
+                    <Pressable key={slot} onPress={() => slotTap(slot)} onLongPress={() => startSaving(slot)} accessibilityRole="button" accessibilityLabel={places[slot] ? `${slotName(slot)}, tap to go there, hold to change` : `${slotName(slot)} is not set, tap to set it`} style={[s.chip, saving === slot && { borderColor: c.iceDeep }]}>
                       <Text style={s.chipText}>{slotName(slot)}{places[slot] ? '' : ' (set)'}</Text>
                     </Pressable>
                   ))}
                 </View>
                 {places.recent.slice(0, 5).map((r) => (
-                  <Pressable key={`${r.lat},${r.lon}`} style={s.result} onPress={() => chooseDest(toPlace(r))}>
+                  <Pressable key={`${r.lat},${r.lon}`} style={s.result} onPress={() => chooseDest(toPlace(r))} accessibilityRole="button" accessibilityLabel={`Recent place, ${r.label}`}>
                     <Text style={s.resultTitle}>{r.label}</Text>
                   </Pressable>
                 ))}
@@ -274,67 +276,70 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Text style={s.instr}>Arrived</Text>
             <Text style={s.sub}>{arrivedCard.label}</Text>
             <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
-            <Pressable onPress={() => setArrivedCard(null)} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
+            <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
         ) : route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
-        {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
+        {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
       </View>
 
       {mode === 'drive' && navigating && (
-        <View style={[s.limit, over && s.limitOver]}>
-          <Text style={s.limitNum}>{lim ?? '--'}</Text>
-          <Text style={[s.limitSub, over && s.limitSubOver]}>{kmh} km/h</Text>
+        <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }]} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
+          <Text style={s.limitNum} maxFontSizeMultiplier={1.2}>{lim ?? '--'}</Text>
+          <Text style={[s.limitSub, over && s.limitSubOver]} maxFontSizeMultiplier={1.2}>{kmh} km/h</Text>
         </View>
       )}
 
       {menuOpen && (
-        <View style={s.menu}>
-          <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
-          <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
-          <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
-          <Pressable onPress={() => setMenuOpen(false)} style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
+        <View style={[s.menu, { bottom: bottomH + 16 }]} accessibilityViewIsModal>
+          <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
+          <Pressable onPress={() => setMenuOpen(false)} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
         </View>
       )}
 
-      <View style={s.bottom}>
+      <View style={s.bottom} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         {navigating ? (
           <View style={s.row}>
-            <Pressable onPress={endTrip} style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
-            <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northUp ? 'North is up, tap to turn the map with you' : 'Map turns with you, tap for north up'} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
-            <Pressable onPress={toggleVoice} accessibilityLabel={voiceMuted ? 'Voice off, tap to turn on' : 'Voice on, tap to mute'} style={s.chip}><Text style={s.chipText}>{voiceMuted ? 'Voice off' : 'Voice on'}</Text></Pressable>
-            <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
+            <Pressable onPress={endTrip} accessibilityRole="button" accessibilityLabel="End trip" style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
+            <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northLabel(northUp)} accessibilityRole="button" accessibilityState={{ selected: northUp }} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
+            <Pressable onPress={toggleVoice} accessibilityLabel={voiceLabel(voiceMuted)} accessibilityRole="button" style={s.chip}><Text style={s.chipText}>{voiceMuted ? 'Voice off' : 'Voice on'}</Text></Pressable>
+            <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
           </View>
         ) : (
           <>
             <View style={s.row}>
               {MODES.map((m) => (
-                <Pressable key={m} onPress={() => setMode(m)} style={[s.chip, mode === m && s.chipOn]}>
+                <Pressable key={m} onPress={() => setMode(m)} accessibilityRole="button" accessibilityLabel={modeLabel(m)} accessibilityState={{ selected: mode === m }} style={[s.chip, mode === m && s.chipOn]}>
                   <Text style={[s.chipText, mode === m && s.chipTextOn]}>{m}</Text>
                 </Pressable>
               ))}
-              <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northUp ? 'North is up, tap to turn the map with you' : 'Map turns with you, tap for north up'} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
+              <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northLabel(northUp)} accessibilityRole="button" accessibilityState={{ selected: northUp }} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             </View>
             <View style={s.row}>
               {LOOPS.map((d) => (
-                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
+                <Pressable key={d} disabled={!pos} accessibilityRole="button" accessibilityLabel={loopLabel(d)} accessibilityState={{ disabled: !pos }} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}
-              <Pressable onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
                 <Text style={s.chipText}>Paste place</Text>
               </Pressable>
-              <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
+              <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
             </View>
           </>
         )}
-        <Text style={s.credit}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>
+        <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>
       </View>
     </View>
   );
 }
+
+// Text follows the phone's font size, up to double: past that the panels would run off the screen.
+(Text as any).defaultProps = { ...(Text as any).defaultProps, maxFontSizeMultiplier: 2 };
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.navy },
@@ -355,17 +360,18 @@ const s = StyleSheet.create({
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
   // Speed sign in the Frost palette: navy disc, ice-blue ring, white limit; over the limit the ring and speed turn soft red.
-  limit: { position: 'absolute', right: space.pad, bottom: 250, width: 72, height: 72, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
+  limit: { position: 'absolute', right: space.pad, minWidth: 72, minHeight: 72, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
   limitOver: { borderColor: c.error },
   limitNum: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
   limitSub: { color: c.iceLine, fontSize: 10, marginTop: -2 },
   limitSubOver: { color: c.error, fontWeight: '700' },
   endBtn: { backgroundColor: c.iceDeep, paddingHorizontal: 28 },
   endText: { color: c.navy, fontSize: 16, fontWeight: '700' },
-  menu: { position: 'absolute', right: space.pad, bottom: 110, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: 6 },
+  menu: { position: 'absolute', right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: 6 },
   menuItem: { paddingVertical: 12, paddingHorizontal: 20 },
   menuText: { color: c.ice, fontSize: 16 },
-  credit: { color: c.placeholder, fontSize: 11, textAlign: 'center' },
+  // the credit sits on the map, so it gets its own dark background: grey text on a bright map is unreadable in daylight
+  credit: { color: c.muted, fontSize: 12, textAlign: 'center', backgroundColor: c.navy, borderRadius: radius.pill, paddingVertical: 3, paddingHorizontal: 10, alignSelf: 'center', overflow: 'hidden' },
 });
 
 export default function App() {
