@@ -14,7 +14,8 @@ describe('login outcomes', () => {
   it('ok', () => expect(loginOutcome(200, { token: 'x', expiresAt: 9 })).toEqual({ kind: 'ok', session: { token: 'x', expiresAt: 9 } }));
   it('wrong details are one message', () => expect(loginMessage(loginOutcome(401, {}))).toBe('Username, password or code is wrong.'));
   it('lockout shows minutes', () => expect(loginMessage(loginOutcome(429, { retryAfterS: 840 }))).toBe('Too many tries. Wait 14 min.'));
-  it('server error', () => expect(loginMessage(loginOutcome(500, {}))).toContain('500'));
+  it('server error is a plain line without the status', () => expect(loginMessage(loginOutcome(500, {}))).toBe('The server had a problem. Try again in a minute.'));
+  it('an odd status still names itself', () => expect(loginMessage(loginOutcome(404, {}))).toContain('404'));
   it('200 without a token is an error', () => expect(loginOutcome(200, {}).kind).toBe('error'));
 });
 

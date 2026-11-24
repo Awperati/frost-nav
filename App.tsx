@@ -10,6 +10,7 @@ import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, ROUTE_COLOR, ROUTE_G
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
+import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
 import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
@@ -33,10 +34,17 @@ const LOOPS = [3000, 5000, 10000];
 function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Is the login still good? Checked on start, when the app returns to the front, and when the map fails to load (tile 401s never reach JS).
   const lastCheck = useRef<number | null>(null);
+  // A dead login in the middle of a trip must not throw you out of the trip: the route and the GPS keep working, you sign in again after it.
+  const signInGate = useRef(new SignInGate());
+  const requireSignIn = () => {
+    if (signInGate.current.request() === 'later') { setMsg(SIGN_IN_LATER_MESSAGE); return; }
+    dropSession().then(onLoggedOut);
+  };
+  const tripEnded = () => { if (signInGate.current.tripEnded()) dropSession().then(onLoggedOut); };
   const verifyLogin = (force = false) => {
     if (!shouldCheckToken(lastCheck.current, Date.now(), force)) return;
     lastCheck.current = Date.now();
-    checkSession().then((v) => { if (v === 'signin') dropSession().then(onLoggedOut); });
+    checkSession().then((v) => { if (v === 'signin') requireSignIn(); });
   };
   useEffect(() => {
     verifyLogin();
@@ -54,11 +62,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
-  const searchFailed = useRef(false);
+  const searchFailed = useRef(false), mapFailed = useRef(false);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
     const f = describeFailure(e);
-    if (f.signIn) { dropSession().then(onLoggedOut); return; }
+    if (f.signIn) { requireSignIn(); return; }
     setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
   const { height } = useWindowDimensions();
@@ -151,6 +159,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
   const gate = useRef(new RerouteGate());
   useEffect(() => {
+    signInGate.current.setTrip(!!route);
     tracker.current = route ? new RouteTracker(route, TRACKER_DEFAULTS[mode]) : null;
     setProg(null); setLimits([]);
     if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch((e) => { if (describeFailure(e).signIn) fail(e); }); // no limits is fine, a dead login is not
@@ -169,7 +178,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null;
       tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
-      setArrivedCard({ label, trip });
+      setArrivedCard({ label, trip }); tripEnded();
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
@@ -202,7 +211,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
-  const endTrip = () => { tripStart.current = null; tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
+  const endTrip = () => { tripStart.current = null; tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); tripEnded(); };
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
@@ -212,7 +221,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <View style={s.root}>
-      <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { setMsg('The map could not load. Check your connection.'); verifyLogin(true); }}>
+      <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={400} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(

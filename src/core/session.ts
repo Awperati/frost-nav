@@ -18,6 +18,7 @@ export function loginOutcome(status: number, body: any): LoginOutcome {
   if (status === 200 && typeof body?.token === 'string') return { kind: 'ok', session: { token: body.token, expiresAt: Number(body.expiresAt) } };
   if (status === 401) return { kind: 'invalid' };
   if (status === 429) return { kind: 'locked', retryAfterS: Number(body?.retryAfterS) || 900 };
+  if (status >= 500) return { kind: 'error', message: 'The server had a problem. Try again in a minute.' };
   return { kind: 'error', message: `Server answered ${status}` };
 }
 export function loginMessage(o: LoginOutcome): string {

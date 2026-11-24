@@ -24,16 +24,28 @@ export async function loadSession(): Promise<Session | null> {
 }
 export const authHeader = (): Record<string, string> => (current ? { authorization: `Bearer ${current.token}` } : {});
 
+export const LOGIN_TIMEOUT_MS = 15000;
 export async function login(username: string, password: string, code: string): Promise<LoginOutcome> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), LOGIN_TIMEOUT_MS); // covers reading the answer too: a stalled connection must not leave the button spinning
+  let out: LoginOutcome;
   try {
     const res = await fetch(`${config.auth}/login`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctl.signal,
       body: JSON.stringify({ username: username.trim().toLowerCase(), password, code: code.replace(/\s/g, ''), device: 'Frost Nav app' }),
     });
-    const out = loginOutcome(res.status, await res.json().catch(() => ({})));
-    if (out.kind === 'ok') { current = out.session; await SecureStore.setItemAsync(KEY, JSON.stringify(out.session)); applyMapHeader(); }
-    return out;
-  } catch (e) { return { kind: 'error', message: 'Cannot reach the server.' }; }
+    let body: unknown = {};
+    try { body = await res.json(); } catch { if (ctl.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); }
+    out = loginOutcome(res.status, body);
+  } catch (e) {
+    return { kind: 'error', message: (e as { name?: string } | null)?.name === 'AbortError' ? 'The server took too long. Try again.' : 'Cannot reach the server.' };
+  } finally { clearTimeout(timer); }
+  if (out.kind === 'ok') {
+    current = out.session; applyMapHeader();
+    // if the phone cannot save the login, you are still signed in for this run (you will be asked again next time)
+    await SecureStore.setItemAsync(KEY, JSON.stringify(out.session)).catch(() => {});
+  }
+  return out;
 }
 export async function logout(): Promise<void> {
   const h = authHeader();
