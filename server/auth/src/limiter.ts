@@ -16,6 +16,11 @@ export function kindOf(uri: string): Kind {
   return p.startsWith('/tiles') ? 'tiles' : p.startsWith('/search') ? 'search' : 'route';
 }
 
+/** Caddy names the limit kind itself (X-Limit-Kind) because it strips /tiles before forwarding; the path is only a fallback. */
+export function kindFrom(header: string, uri: string): Kind {
+  return header === 'tiles' || header === 'search' || header === 'route' ? header : kindOf(uri);
+}
+
 export class RateLimiter {
   private b = new Map<string, { n: number; t: number }>();
   private now: () => number;

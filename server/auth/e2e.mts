@@ -29,6 +29,12 @@ show('search without token', (await fetch(BASE + '/search?q=bondi')).status);
 const sr = await fetch(BASE + '/search?q=Bondi%20Beach&limit=2', { headers: auth });
 show('search with token', `${sr.status} ${((await sr.json()) as any).features?.[0]?.properties?.name}`);
 show('bad token on route', (await post('/route', route, { authorization: 'Bearer nope' })).status);
+// rate limit: 25 quick route calls -> the first 20 pass, then 429 with Retry-After; tiles unaffected
+const codes: number[] = []; let ra: string | null = null;
+for (let i = 0; i < 25; i++) { const x = await post('/route', route, auth); codes.push(x.status); if (x.status === 429) ra = x.headers.get('retry-after'); await x.arrayBuffer(); }
+show('25 routes: 429 count, retry-after header', `${codes.filter((c) => c === 429).length} ${ra}`);
+show('tiles still fine while routes limited', (await fetch(BASE + '/tiles/sydney/12/3770/2457', { headers: auth })).status);
+show('40 bad tokens: 429 count', (await Promise.all(Array.from({ length: 40 }, (_, i) => post('/route', route, { authorization: `Bearer bad${i}` })))).filter((x) => x.status === 429).length);
 await post('/auth/logout', {}, auth);
 show('route after logout', (await post('/route', route, auth)).status);
 show('unknown path', (await fetch(BASE + '/admin')).status);

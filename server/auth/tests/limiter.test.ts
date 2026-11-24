@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LIMITS, RateLimiter, checkLimits, kindOf } from '../src/limiter.ts';
+import { LIMITS, RateLimiter, checkLimits, kindFrom, kindOf } from '../src/limiter.ts';
 
 let t = 0;
 const mk = () => { t = 1_000_000; return new RateLimiter(() => t); };
@@ -12,6 +12,11 @@ describe('kindOf', () => {
     expect(kindOf('/trace_attributes')).toBe('route');
     expect(kindOf('')).toBe('route');
   });
+});
+
+describe('kindFrom', () => {
+  it('trusts the header from Caddy (it strips /tiles from the path)', () => expect(kindFrom('tiles', '/12/3770/2457')).toBe('tiles'));
+  it('ignores an unknown header and uses the path', () => expect(kindFrom('bogus', '/search?q=a')).toBe('search'));
 });
 
 describe('limits', () => {

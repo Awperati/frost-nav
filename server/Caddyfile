@@ -17,6 +17,7 @@
 	handle /route* {
 		forward_auth auth:8081 {
 			uri /auth/verify
+				header_up X-Limit-Kind route
 		}
 		reverse_proxy valhalla:8002
 	}
@@ -25,6 +26,7 @@
 	handle /trace_attributes* {
 		forward_auth auth:8081 {
 			uri /auth/verify
+				header_up X-Limit-Kind route
 		}
 		reverse_proxy valhalla:8002
 	}
@@ -34,6 +36,7 @@
 		route { # route keeps this order: check the login first, then rewrite to the Photon path
 			forward_auth auth:8081 {
 				uri /auth/verify
+				header_up X-Limit-Kind search
 			}
 			rewrite * /api?{query}
 			reverse_proxy geocoder:2322
@@ -44,6 +47,7 @@
 	handle_path /tiles/* {
 		forward_auth auth:8081 {
 			uri /auth/verify
+				header_up X-Limit-Kind tiles
 		}
 		reverse_proxy martin:3000
 	}
