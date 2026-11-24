@@ -19,7 +19,7 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { followPadding, smoothHeading, usableHeading } from './src/core/camera';
+import { cameraBearing, compassFollow, compassReading, followPadding, smoothHeading, usableHeading } from './src/core/camera';
 import { formatTrip } from './src/core/arrival';
 import { GPS_UPDATES, arrowHeading, remainingLine } from './src/core/puck';
 import PuckLayers from './src/PuckLayers';
@@ -62,6 +62,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [mode, setMode] = useState<Mode>('drive');
   const [pos, setPos] = useState<Place | null>(null);
   const [heading, setHeading] = useState(0);
+  const [northUp, setNorthUp] = useState(false); // false: the map turns to the way you face; true: north is always up
   const [course, setCourse] = useState(0); // the arrow's heading: GPS course while moving, the last one when slow or stopped
   const [route, setRoute] = useState<Route | null>(null);
   const [msg, setMsg] = useState('Waiting for GPS');
@@ -80,6 +81,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // GPS: position, smoothed heading, speed.
   useEffect(() => {
     let sub: Location.LocationSubscription | undefined;
+    let compass: Location.LocationSubscription | undefined;
+    let gone = false;
     (async () => {
       const ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted';
       if (!ok) return setMsg('Location permission is needed');
@@ -90,8 +93,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         setCourse((h) => arrowHeading(h, l.coords.heading, l.coords.speed));
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
+      // Slow or stopped: the GPS course is noise, so the map follows the phone's compass instead.
+      try {
+        const c = await Location.watchHeadingAsync((hd) => setHeading((h) => compassFollow(h, compassReading(hd.trueHeading, hd.magHeading), speed.current)));
+        if (gone) c.remove(); else compass = c;
+      } catch { /* no compass on this phone: GPS course only */ }
     })();
-    return () => sub?.remove();
+    return () => { gone = true; sub?.remove(); compass?.remove(); };
   }, []);
 
   // Incoming links: geo:, google.navigation:, shares and the Flash pickup -> drop-off link.
@@ -197,7 +205,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   return (
     <View style={s.root}>
       <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { setMsg('The map could not load. Check your connection.'); verifyLogin(true); }}>
-        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
+        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={400} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(
           <GeoJSONSource id="route" data={line}>
@@ -277,6 +285,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {navigating ? (
           <View style={s.row}>
             <Pressable onPress={endTrip} style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
+            <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northUp ? 'North is up, tap to turn the map with you' : 'Map turns with you, tap for north up'} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             <Pressable onPress={toggleVoice} accessibilityLabel={voiceMuted ? 'Voice off, tap to turn on' : 'Voice on, tap to mute'} style={s.chip}><Text style={s.chipText}>{voiceMuted ? 'Voice off' : 'Voice on'}</Text></Pressable>
             <Pressable onPress={() => setMenuOpen((o) => !o)} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
           </View>
@@ -288,6 +297,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
                   <Text style={[s.chipText, mode === m && s.chipTextOn]}>{m}</Text>
                 </Pressable>
               ))}
+              <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northUp ? 'North is up, tap to turn the map with you' : 'Map turns with you, tap for north up'} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             </View>
             <View style={s.row}>
               {LOOPS.map((d) => (

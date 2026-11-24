@@ -7,7 +7,7 @@ export interface Doc {
   name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
   lat: number; lon: number; imp: number; kind: string;
 }
-export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number; streetOnly?: boolean }
+export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number; streetOnly?: boolean; /** the house number that was typed but not found on this street */ missingNumber?: string }
 
 export function openDb(path: string, readOnly = false): DatabaseSync {
   const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
@@ -173,7 +173,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
     const distKm = near ? km(near.lat, near.lon, r.lat, r.lon) : undefined;
     const score = Math.log10(1 + r.imp * 1000) + quality; // importance prior, 0..~3, plus text quality
-    return { ...r, score, quality: streetIds.has(r.id) ? 1 : quality, distKm, streetOnly: streetIds.has(r.id) };
+    return { ...r, score, quality: streetIds.has(r.id) ? 1 : quality, distKm, streetOnly: streetIds.has(r.id), missingNumber: streetIds.has(r.id) ? toks.find((t) => /^\d+[a-z]?$/.test(t)) : undefined };
   });
   if (near) {
     // With a position: among the matches that read as well as the best one, nearest first (an exact-name match far away stays in the
@@ -208,7 +208,7 @@ export function toGeoJson(hits: Hit[]) {
       properties: {
         ...(h.name ? { name: h.name } : {}), ...(h.hn ? { housenumber: h.hn } : {}), ...(h.street ? { street: h.street } : {}),
         ...(h.locality ? { locality: h.locality } : {}), ...(h.city ? { city: h.city } : {}), ...(h.state ? { state: h.state } : {}),
-        ...(h.postcode ? { postcode: h.postcode } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '', ...(h.distKm !== undefined ? { distance_m: Math.round(h.distKm * 1000) } : {}),
+        ...(h.postcode ? { postcode: h.postcode } : {}), ...(h.missingNumber ? { number_not_found: h.missingNumber } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '', ...(h.distKm !== undefined ? { distance_m: Math.round(h.distKm * 1000) } : {}),
       },
       geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
     })),

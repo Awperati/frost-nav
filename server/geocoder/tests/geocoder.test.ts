@@ -195,6 +195,12 @@ describe('a house number typed, the street is near you (49 bridge road from Mack
     const exact = r.filter((h) => h.hn === '49' && h.street === 'Bridge Road').map((h) => h.distKm!);
     expect(exact).toEqual([...exact].sort((a, b) => a - b));
   });
+  it('the street row says which number was not found (number_not_found)', () => {
+    const r = search(mk([...far, roadMackay]), '49 bridge road', mackayPos, 10);
+    expect(r[0].missingNumber).toBe('49'); expect(r[1].missingNumber).toBeUndefined();
+    expect((toGeoJson(r).features[0].properties as any).number_not_found).toBe('49');
+    expect(toGeoJson(r).features[1].properties).not.toHaveProperty('number_not_found');
+  });
   it('a real 49 Bridge Road in Mackay wins over the street', () => {
     const r = search(mk([...far, roadMackay, d_({ hn: '49', street: 'Bridge Road', locality: 'South Mackay', city: 'Mackay', state: 'Queensland', imp: 0.0001, lat: -21.161, lon: 149.185 })]), '49 bridge road', mackayPos, 10);
     expect(r[0].hn).toBe('49'); expect(r[0].city).toBe('Mackay');

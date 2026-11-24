@@ -45,3 +45,10 @@ describe('mapPhoton flags a server-ranked answer', () => {
   const f = (extra: object) => ({ features: [{ geometry: { coordinates: [151.2, -33.9] }, properties: { name: 'X', ...extra } }] });
   it('ranked when distance_m is present', () => { expect(mapPhoton(f({ distance_m: 120 }))[0].ranked).toBe(true); expect(mapPhoton(f({}))[0].ranked).toBe(false); });
 });
+
+describe('street found without the number', () => {
+  it('says so in the subtitle', () => {
+    const r = mapPhoton({ features: [{ geometry: { coordinates: [149.18, -21.16] }, properties: { name: 'Bridge Road', street: 'Bridge Road', locality: 'South Mackay', city: 'Mackay', state: 'Queensland', number_not_found: '49' } }] });
+    expect(r[0].title).toBe('Bridge Road'); expect(r[0].subtitle.startsWith('No number 49 found here')).toBe(true);
+  });
+});
