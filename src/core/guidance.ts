@@ -14,6 +14,8 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   const key = (a: string) => `${m.shapeStart}:${a}`;
   const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : null;
   if (!at || said.has(key(at))) return null;
+  // a turn that is only just ahead gets the one short "now" prompt, not "near" and then "now" a second later
+  if (at === 'near' && distToM <= d.now * 2 && !(m.type >= 4 && m.type <= 6)) { said.add(key(at)); return null; }
   said.add(key(at));
   if (at === 'now') return { at, text: m.text };
   return { at, text: at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text };

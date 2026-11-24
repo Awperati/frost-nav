@@ -82,7 +82,7 @@ describe('arrive once, never again', () => {
     expect(d.step({ ...near, remainingM: 900, alongM: 100, endDistM: 900 })).toBe(true); // driving away changes nothing
     expect(d.arrived).toBe(true);
   });
-  it('the tracker stays arrived when you drive off', () => { const t = drive(); t.update(at(990), 0, 5); t.update(at(995), 1000, 5); expect(t.update(at(2000), 2000, 15).state).toBe('arrived'); });
+  it('the tracker stays arrived when you drive off', () => { const t = drive(); t.update(at(600), -20_000, 5); t.update(at(990), 0, 5); t.update(at(995), 1000, 5); expect(t.update(at(2000), 2000, 15).state).toBe('arrived'); });
 });
 
 describe('formatTrip', () => {

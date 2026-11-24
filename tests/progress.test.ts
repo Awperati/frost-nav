@@ -62,8 +62,9 @@ describe('tracker', () => {
   it('arrives at the end of a loop', () => {
     const loop: Route = { ...route, shape: [...shape, ...shape.slice().reverse()], maneuvers: [] };
     const t = new RouteTracker(loop, TRACKER_DEFAULTS.run);
-    t.update(at(1000)); t.update(at(500)); t.update(start);
-    expect(t.update(start).state).toBe('arrived');
+    const along = (d: number) => (d <= 1000 ? at(d) : at(2000 - d)); // out 1 km and back again, 10 s per 100 m
+    for (let d = 100, ms = 0; d < 2000; d += 100, ms += 10_000) expect(t.update(along(d), ms).state).toBe('on'); // passing the start on the way out does not count as arriving
+    t.update(start, 200_000); expect(t.update(start, 201_000).state).toBe('arrived');
   });
   it('arrives at the asked-for place even when the road end is 80 m short of it', () => {
     const target = destination(at(1000), 0, 80); // a point in a park, off the road
@@ -73,7 +74,7 @@ describe('tracker', () => {
     t.update(target);
     expect(t.update(target).state).toBe('arrived');
   });
-  it('stays arrived', () => { const t = mk(); t.update(at(990)); t.update(at(991)); expect(t.update(at(2000)).state).toBe('arrived'); });
+  it('stays arrived', () => { const t = mk(); t.update(at(600)); t.update(at(990)); t.update(at(991)); expect(t.update(at(2000)).state).toBe('arrived'); });
 });
 
 describe('speed limits and polyline', () => {
