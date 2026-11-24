@@ -9,6 +9,7 @@ import { c, radius, space } from './src/theme';
 import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
+import { Latest } from './src/core/latest';
 import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
@@ -52,6 +53,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(p); };
   const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
+  const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
+  const searchFailed = useRef(false);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
     const f = describeFailure(e);
@@ -124,8 +127,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Search as you type (after a short pause).
   useEffect(() => {
-    if (!worthSearching(q)) { setResults([]); return; }
-    const t = setTimeout(() => { searchPlaces(q, posRef.current).then(setResults).catch((e) => { if (!(e instanceof RateLimitedError)) fail(e); }); }, 350); // typing retries by itself
+    if (!worthSearching(q)) { searchSeq.current.next(); setResults([]); return; }
+    const t = setTimeout(() => {
+      const id = searchSeq.current.next();
+      searchPlaces(q, posRef.current)
+        .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(r); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
+        .catch((e) => { if (!searchSeq.current.isCurrent(id) || e instanceof RateLimitedError) return; searchFailed.current = true; fail(e); });
+    }, 350); // typing retries by itself
     return () => clearTimeout(t);
   }, [q]);
 
@@ -133,7 +141,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     const from = pickup ?? pos;
     if (!from || !dest) return;
-    const go = () => { setRetry(null); fetchRoute([from, dest], mode).then((r) => { said.current.clear(); setMsg(''); setRoute(r); }).catch((e) => fail(e, go)); };
+    const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], mode).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); };
     go();
   }, [dest, pickup, mode, pos === null]);
 
@@ -160,7 +168,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       const trip = formatTrip(tripStart.current ? (Date.now() - tripStart.current) / 1000 : route.timeS);
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null;
-      tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
+      tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
       setArrivedCard({ label, trip });
       return;
     }
@@ -168,9 +176,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       gate.current.start();
       const end = route.shape[route.shape.length - 1];
       say('Rerouting.', true);
-      const go = () => fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode)
-        .then((r) => { gate.current.done(Date.now(), true); said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
-        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); fail(e, () => { gate.current.reset(); go(); }); }); // keeps the old route on screen
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode)
+        .then((r) => { gate.current.done(Date.now(), true); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
+        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();
       return;
     }
@@ -194,7 +202,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
-  const endTrip = () => { tripStart.current = null; tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
+  const endTrip = () => { tripStart.current = null; tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
@@ -302,7 +310,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
             <View style={s.row}>
               {LOOPS.map((d) => (
-                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => fail(e, go)); go(); }} style={s.chip}>
+                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}

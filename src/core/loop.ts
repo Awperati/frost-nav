@@ -1,7 +1,7 @@
 // A running loop of a chosen length: waypoints on a rough circle through the start, for the router to join up.
 import type { Place } from './intents';
 import type { Route } from './valhalla';
-import { PlainError, RateLimitedError } from './failure';
+import { PlainError, RateLimitedError, TimeoutError } from './failure';
 const R = 6371008.8;
 const rad = (d: number) => (d * Math.PI) / 180;
 const deg = (r: number) => (r * 180) / Math.PI;
@@ -65,6 +65,8 @@ export const LOOP_TRIES: [number, number][] = [[0, 4], [30, 4], [-30, 4], [0, 3]
 /** At most this many server calls per loop (route and contour calls; the server allows bursts of 20). */
 export const LOOP_BUDGET = 20;
 /** With a contour service: this many circle tries first, the rest of the budget goes to road-network loops. */
+/** A slow connection ends the search after this long with the best loop so far (each call has its own limit too). */
+export const LOOP_MAX_MS = 45000;
 export const CIRCLE_TRIES = 10;
 /** The last calls of the budget are kept for repairing a U-turn. */
 const REPAIR_CALLS = 4;
@@ -110,7 +112,11 @@ export async function searchLoop(
   route: (points: Place[]) => Promise<Route>,
   contour?: (start: Place, km: number) => Promise<Place[]>,
   budget = LOOP_BUDGET,
+  maxMs = LOOP_MAX_MS,
+  now: () => number = Date.now,
 ): Promise<Route> {
+  const t0 = now();
+  const timedOut = () => now() - t0 > maxMs;
   type Cand = { cost: number; q: LoopQuality; r: Route; pts: Place[] };
   let best: Cand | null = null;
   let calls = 0, stop = false, haveContour = !!contour;
@@ -129,7 +135,7 @@ export async function searchLoop(
     return c;
   };
   const searchBudget = Math.max(1, budget - Math.min(REPAIR_CALLS, Math.floor(budget / 3)));
-  const done = () => stop || calls >= searchBudget || (best !== null && loopGood(best.q));
+  const done = () => stop || timedOut() || calls >= searchBudget || (best !== null && loopGood(best.q));
 
   // 1. circles
   let nearest: { err: number; scale: number; m: number } | null = null;
@@ -180,7 +186,7 @@ export async function searchLoop(
   if (!haveContour) await circles(searchBudget); // no contour service: the rest of the budget goes to circles
 
   // 3. a waypoint right at a U-turn: move it along the route, away from the turn
-  for (let round = 0; round < 2 && !stop && best && (best as Cand).q.uturns > 0 && calls < budget; round++) {
+  for (let round = 0; round < 2 && !stop && !timedOut() && best && (best as Cand).q.uturns > 0 && calls < budget; round++) {
     const cur = best as Cand;
     const iAt = firstUTurnIndex(cur.r);
     if (iAt < 0) break;
@@ -202,6 +208,6 @@ export async function searchLoop(
     }
     if (!improved) break;
   }
-  if (!best) throw new PlainError('No route found for a loop from here.');
+  if (!best) throw timedOut() ? new TimeoutError() : new PlainError('No route found for a loop from here.');
   return (best as Cand).r;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loopGood, loopQuality, searchLoop, pickOnContour, bearingDeg, LOOP_BUDGET, LOOP_TRIES, CIRCLE_TRIES } from '../src/core/loop';
-import { PlainError, RateLimitedError } from '../src/core/failure';
+import { NetworkError, PlainError, RateLimitedError, TimeoutError } from '../src/core/failure';
 import type { Route } from '../src/core/valhalla';
 
 const start = { lat: -21.14, lon: 149.19 };
@@ -100,5 +100,21 @@ describe('contour loops', () => {
     let n = 0;
     const r = await searchLoop(start, 5000, 0, async (p) => { n++; return p.length === 4 && n > CIRCLE_TRIES ? mk(5000) : mk(9000); }, async () => ring);
     expect(r.distanceM).toBe(5000);
+  });
+});
+
+describe('a slow connection', () => {
+  it('stops after the time limit and returns the best loop so far', async () => {
+    let t = 0, n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => { n++; t += 20000; return mk(9000); }, undefined, undefined, 45000, () => t);
+    expect(n).toBe(3); expect(r.distanceM).toBe(9000);
+  });
+  it('with no loop yet, running out of time is a timeout error', async () => {
+    let t = 0;
+    const p = searchLoop(start, 5000, 0, async () => { t += 50000; throw new PlainError('none'); }, undefined, undefined, 45000, () => t);
+    await expect(p).rejects.toBeInstanceOf(TimeoutError);
+  });
+  it('no signal at the first call is a network error, not a generic one', async () => {
+    await expect(searchLoop(start, 5000, 0, async () => { throw new NetworkError(); })).rejects.toBeInstanceOf(NetworkError);
   });
 });
