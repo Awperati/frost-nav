@@ -20,6 +20,8 @@ import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
 import { followPadding, smoothHeading, usableHeading } from './src/core/camera';
+import { GPS_UPDATES, arrowHeading, remainingLine } from './src/core/puck';
+import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
 import type { Route } from './src/core/valhalla';
 
@@ -59,6 +61,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [mode, setMode] = useState<Mode>('drive');
   const [pos, setPos] = useState<Place | null>(null);
   const [heading, setHeading] = useState(0);
+  const [course, setCourse] = useState(0); // the arrow's heading: GPS course while moving, the last one when slow or stopped
   const [route, setRoute] = useState<Route | null>(null);
   const [msg, setMsg] = useState('Waiting for GPS');
   const [dest, setDest] = useState<Place | null>(null);
@@ -79,10 +82,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     (async () => {
       const ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted';
       if (!ok) return setMsg('Location permission is needed');
-      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 2 }, (l) => {
+      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, ...GPS_UPDATES }, (l) => {
         speed.current = l.coords.speed ?? 0;
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));
+        setCourse((h) => arrowHeading(h, l.coords.heading, l.coords.speed));
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
     })();
@@ -173,24 +177,25 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const over = overLimit(kmh, lim);
   const endTrip = () => { tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
 
-  const line = route && { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: route.shape } };
+  // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
+  const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
+  const line = ahead && ahead.length > 1
+    ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
+    : { type: 'FeatureCollection' as const, features: [] };
 
   return (
     <View style={s.root}>
       <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { setMsg('The map could not load. Check your connection.'); verifyLogin(true); }}>
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
-        {line && (
+        {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
+        {(
           <GeoJSONSource id="route" data={line}>
             <Layer id="route-glow" type="line" paint={{ 'line-color': ROUTE_GLOW, 'line-width': 26, 'line-blur': 10, 'line-opacity': 0.45 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
             <Layer id="route-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 15 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
             <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 9 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
           </GeoJSONSource>
         )}
-        {shown && (
-          <GeoJSONSource id="me" data={{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [shown.lon, shown.lat] } }}>
-            <Layer id="me-dot" type="circle" paint={{ 'circle-radius': 9, 'circle-color': c.ice, 'circle-stroke-color': c.iceDeep, 'circle-stroke-width': 4, 'circle-pitch-alignment': 'map' }} />
-          </GeoJSONSource>
-        )}
+        <PuckLayers target={shown} heading={course} zoom={FOLLOW.zoom[mode]} />
       </Map>
 
       <View style={s.top}>
