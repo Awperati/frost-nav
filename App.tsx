@@ -16,6 +16,8 @@ import { formatDistance, worthSearching, type SearchResult } from './src/core/ge
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
+import { loadCorrections, saveCorrections, wipeCorrections } from './src/correctionsStore';
+import { CORRECTION_TAG, DIRECTIONS, MOVE_STEPS, applyCorrection, canMove, emptyCorrections, moveLabel, nudge, resetCorrection, setCorrection, type CorrectionsState } from './src/core/corrections';
 import { clearTrip, loadTrip, saveTrip } from './src/tripStore';
 import { makeTrip, resumeText, type TripRecord } from './src/core/trip';
 import { checkSession, dropSession, loadSession, logout } from './src/auth';
@@ -65,9 +67,23 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [saving, setSaving] = useState<'home' | 'work' | null>(null); // the next place you pick is saved here
   useEffect(() => { loadPlaces().then(setPlaces); }, []);
   const updatePlaces = (f: (p: PlacesState) => PlacesState) => setPlaces((p) => { const n = f(p); savePlaces(n); return n; });
+  // Personal pin corrections ("Wrong spot? Move pin"): on this phone only.
+  const [corrections, setCorrections] = useState<CorrectionsState>(emptyCorrections());
+  const corrRef = useRef(corrections); corrRef.current = corrections;
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveStep, setMoveStep] = useState<number>(MOVE_STEPS[0]);
+  useEffect(() => { loadCorrections().then(setCorrections); }, []);
+  const withCorrections = (list: SearchResult[]): SearchResult[] => list.map((r) => { const place = applyCorrection(r.place, corrRef.current); return place.corrected ? { ...r, place, subtitle: [CORRECTION_TAG, r.subtitle].filter(Boolean).join(' · ') } : r; });
+  const storeCorrections = (n: CorrectionsState) => { setCorrections(n); saveCorrections(n); };
+  const moveBy = (east: number, north: number) => {
+    if (!dest) return; const np = nudge(dest.lat, dest.lon, east, north);
+    if (!canMove(dest, np.lat, np.lon)) { setMsg('That is too far from the address'); return; }
+    const n = setCorrection(corrections, dest, np.lat, np.lon, Date.now()); storeCorrections(n); setDest(applyCorrection(dest, n));
+  };
+  const resetPin = () => { if (!dest) return; const n = resetCorrection(corrections, dest); storeCorrections(n); setDest(applyCorrection(dest, n)); setMoveOpen(false); };
   const slotName = (slot: 'home' | 'work') => (slot === 'home' ? 'Home' : 'Work');
   const startSaving = (slot: 'home' | 'work') => { setSaving(slot); setMsg(`Search a place to save as ${slotName(slot)}`); };
-  const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(p); };
+  const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(applyCorrection(p, corrRef.current)); };
   const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
@@ -157,7 +173,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         if (req?.dest) { setMode(req.mode); setPickup(null); setDest(req.dest); }
         else if (req?.query) {
           const r = await searchPlaces(req.query, posRef.current);
-          if (r[0]) { setMode(req.mode); setPickup(null); setDest(r[0].place); } else setMsg(`No match for ${req.query}`);
+          if (r[0]) { setMode(req.mode); setPickup(null); setDest(applyCorrection(r[0].place, corrRef.current)); } else setMsg(`No match for ${req.query}`);
         }
       } catch (e) { fail(e); }
     };
@@ -172,7 +188,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const t = setTimeout(() => {
       const id = searchSeq.current.next();
       searchPlaces(q, posRef.current)
-        .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(r); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
+        .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(withCorrections(r)); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
         .catch((e) => { if (!searchSeq.current.isCurrent(id) || e instanceof RateLimitedError) return; searchFailed.current = true; fail(e); });
     }, 350); // typing retries by itself
     return () => clearTimeout(t);
@@ -212,7 +228,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null; clearTrip();
       tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
-      setArrivedCard({ label, trip }); tripEnded();
+      setArrivedCard({ label, trip, place: dest }); tripEnded();
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
@@ -233,7 +249,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Arrival: a card with the place and trip time; it closes by itself after 8 s or on Done.
   const tripStart = useRef<number | null>(null);
-  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string } | null>(null);
+  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; place: Place | null } | null>(null);
   useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), 8000); return () => clearTimeout(t); }, [arrivedCard]);
   useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -345,12 +361,16 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Text style={s.instr}>Arrived</Text>
             <Text style={s.sub}>{arrivedCard.label}</Text>
             <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
+            {!!arrivedCard.place?.street && !!pos && canMove(arrivedCard.place, pos.lat, pos.lon) && (
+              <Pressable onPress={() => { const pl = arrivedCard.place!; const n = setCorrection(corrRef.current, pl, pos.lat, pos.lon, Date.now()); storeCorrections(n); setArrivedCard({ ...arrivedCard, label: `${arrivedCard.label} saved here` }); }} accessibilityRole="button" accessibilityLabel="Wrong spot? This is the real house. Save my position as this address" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Wrong spot? Save here</Text></Pressable>
+            )}
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
         ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM) : undefined}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
+        {route && dest?.corrected && <Text style={s.sub}>{CORRECTION_TAG}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
         </ScrollView>
       </View>
@@ -371,6 +391,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       {menuOpen && (
         <View style={[s.menu, { bottom: bottomH + 16 }]} accessibilityViewIsModal>
           <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); setCorrections(emptyCorrections()); wipeCorrections(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear my pin corrections</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
           <Pressable onPress={() => setMenuOpen(false)} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
@@ -379,6 +400,26 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
       <View style={[s.bottom, { maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
+        {navigating && !!dest?.street && (
+          <View style={{ gap: space.choiceGap }}>
+            <Pressable onPress={() => setMoveOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Wrong spot? Move pin" accessibilityState={{ expanded: moveOpen }} style={[s.chip, { alignSelf: 'flex-start' }]}><Text style={s.chipText}>Wrong spot? Move pin</Text></Pressable>
+            {moveOpen && (
+              <View style={{ gap: space.choiceGap }}>
+                <View style={s.row}>
+                  {MOVE_STEPS.map((m) => (
+                    <Pressable key={m} onPress={() => setMoveStep(m)} accessibilityRole="button" accessibilityLabel={`Step ${m} metres`} accessibilityState={{ selected: moveStep === m }} style={[s.chip, moveStep === m && s.chipOn]}><Text style={[s.chipText, moveStep === m && s.chipTextOn]}>{m} m</Text></Pressable>
+                  ))}
+                  {!!dest.corrected && <Pressable onPress={resetPin} accessibilityRole="button" accessibilityLabel="Reset pin to the address data's place" style={s.chip}><Text style={s.chipText}>Reset pin</Text></Pressable>}
+                </View>
+                <View style={s.row}>
+                  {DIRECTIONS.map((d) => (
+                    <Pressable key={d.id} onPress={() => moveBy(d.east * moveStep, d.north * moveStep)} accessibilityRole="button" accessibilityLabel={moveLabel(d.label, moveStep)} style={s.chip}><Text style={s.chipText}>{d.label}</Text></Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        )}
         {navigating ? (
           <View style={s.row}>
             <Pressable onPress={endTrip} accessibilityRole="button" accessibilityLabel="End trip" style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
