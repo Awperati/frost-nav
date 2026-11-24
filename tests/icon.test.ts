@@ -14,6 +14,7 @@ describe('app icon files', () => {
   it('adaptive icon has foreground, monochrome and the navy background', () => {
     const a = app.android.adaptiveIcon;
     expect(a.backgroundColor).toBe('#0a1a28');
+    const bg = png(a.backgroundImage); expect([bg.w, bg.h]).toEqual([1024, 1024]); // navy with the thin ice-blue rim
     for (const f of [a.foregroundImage, a.monochromeImage]) { const p = png(f); expect([p.w, p.h]).toEqual([1024, 1024]); expect(p.colorType).toBe(6); }
   });
   it('splash uses the same logo on the same navy', () => {

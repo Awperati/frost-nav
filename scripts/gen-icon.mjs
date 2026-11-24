@@ -12,10 +12,16 @@ const flake = (fill) => paths.map((p) => `<path d="${p.d}" fill="${fill ?? p.fil
 const colorArt = `<g transform="${fT}">${flake()}</g><g transform="${aT}"><path d="${ARROW}" fill="${NAVY}" stroke="${NAVY}" stroke-width="64" stroke-linejoin="round"/><path d="${ARROW}" fill="${ICE}" stroke="${DEEP}" stroke-width="14" stroke-linejoin="round"/></g>`;
 const monoArt = `<mask id="m"><rect width="512" height="512" fill="#fff"/><g transform="${aT}"><path d="${ARROW}" fill="#000" stroke="#000" stroke-width="64" stroke-linejoin="round"/></g></mask><g mask="url(#m)" transform="${fT}">${flake('#fff')}</g><g transform="${aT}"><path d="${ARROW}" fill="#fff"/></g>`;
 const page = (body, bg, size = 1024) => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:${bg};overflow:hidden}svg{display:block}</style><svg viewBox="0 0 512 512" width="${size}" height="${size}"><defs>${defs}</defs>${body}</svg>`;
+// Adaptive icons are drawn on a 108 dp canvas and the launcher shows only the middle 72 dp (66.7 %), so the layers are scaled to keep
+// the flake the same size relative to the visible circle as in the stills. The rim sits on the background layer at the edge of the visible circle.
+const ADAPT = 72 / 108;
+const inVisible = (art) => `<g transform="translate(256 256) scale(${ADAPT}) translate(-256 -256)">${art}</g>`;
+const RIM = (r, w) => `<circle cx="256" cy="256" r="${r}" fill="none" stroke="${DEEP}" stroke-width="${w}" opacity="0.9"/>`;
 const out = {
-  'icon': page(`<rect width="512" height="512" fill="${NAVY}"/>${colorArt}`, NAVY),            // full-bleed, legacy launcher + store
-  'adaptive-foreground': page(colorArt, 'transparent'),                                         // transparent, inside the 66% safe zone
-  'adaptive-monochrome': page(monoArt, 'transparent'),                                          // Android 13 themed icon (alpha is what counts)
+  'icon': page(`<rect width="512" height="512" fill="${NAVY}"/>${colorArt}${RIM(253, 6)}`, NAVY),            // full-bleed, legacy launcher + store
+  'adaptive-background': page(`<rect width="512" height="512" fill="${NAVY}"/>${RIM(256 * ADAPT - 2.5, 4)}`, NAVY),
+  'adaptive-foreground': page(inVisible(colorArt), 'transparent'),                                         // transparent, inside the 66% safe zone
+  'adaptive-monochrome': page(inVisible(monoArt), 'transparent'),                                          // Android 13 themed icon (alpha is what counts)
   'splash-logo': page(colorArt, 'transparent'),
   'logo': page(colorArt, 'transparent', 512),                                                   // in-app (login screen)
 };
