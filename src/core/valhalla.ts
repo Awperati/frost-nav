@@ -17,7 +17,7 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   return req;
 }
 
-export interface Maneuver { text: string; verbal?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
+export interface Maneuver { text: string; verbal?: string; /** Valhalla's short call for the last moment ("Keep left to take exit 66.") */ short?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
 /** target = the place that was asked for; the road-snapped route end can sit tens of metres away from it. */
 export interface Route { distanceM: number; timeS: number; shape: [number, number][]; maneuvers: Maneuver[]; target?: { lat: number; lon: number; label?: string; street?: string } }
 
@@ -48,7 +48,7 @@ export function mapRoute(resp: any): Route {
     shape.push(...(offset ? pts.slice(1) : pts));
     for (const m of leg.maneuvers ?? []) {
       maneuvers.push({
-        text: m.instruction, verbal: m.verbal_pre_transition_instruction ?? m.verbal_succinct_transition_instruction,
+        text: m.instruction, verbal: m.verbal_pre_transition_instruction ?? m.verbal_succinct_transition_instruction, short: m.verbal_transition_alert_instruction,
         type: m.type, lengthM: Math.round(m.length * 1000), timeS: Math.round(m.time),
         shapeStart: m.begin_shape_index + offset, shapeEnd: m.end_shape_index + offset,
       });

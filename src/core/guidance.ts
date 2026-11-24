@@ -36,10 +36,14 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   }
   said.add(key(at));
   if (close && at !== 'now') said.add(`${then!.m.shapeStart}:far`); // its "near" still comes (with its own "then" if another turn follows)
-  if (at === 'now') return { at, text: isArrive(m) ? 'Your destination is ahead.' : m.text }; // 'You have arrived' is said at the real arrival, which a numbered address reaches later (within 12 m)
+  if (at === 'now') return { at, text: speakable(isArrive(m) ? 'Your destination is ahead.' : speedMs > FAST_MS && m.short ? m.short : m.text) }; // (at motorway speed the last call is Valhalla's short one: 40 m is under two seconds) // 'You have arrived' is said at the real arrival, which a numbered address reaches later (within 12 m)
   if (isArrive(m)) return { at, text: `Your destination is in ${roundDist(distToM)}` }; // "You have arrived" only at the real arrival
-  return { at, text: at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text };
+  return { at, text: speakable(at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text) };
 }
+/** Faster than this (m/s, 80 km/h) the last call before a turn is the short one. */
+export const FAST_MS = 22;
+/** What the voice reads: "A1/Bruce Highway" is said "A1, Bruce Highway" (Valhalla's own spoken text does the same), not "A1 slash Bruce Highway". */
+export const speakable = (s: string) => s.replace(/(\S)\/(?=\S)/g, '$1, ');
 /** Valhalla's arrive maneuvers: arrive, arrive right, arrive left. */
 export const isArrive = (m: Pick<Maneuver, 'type'>) => m.type >= 4 && m.type <= 6;
 /** About where the voice says "you have arrived". */

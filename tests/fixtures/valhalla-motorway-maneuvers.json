@@ -1,0 +1,114 @@
+{
+ "bne-gc": [
+  {
+   "type": 17,
+   "instruction": "Stay straight to take the Pacific Motorway ramp.",
+   "verbal_pre_transition_instruction": "Stay straight to take the Pacific Motorway ramp.",
+   "verbal_transition_alert_instruction": "Stay straight to take the Pacific Motorway ramp.",
+   "length": 65.018,
+   "time": 2268.718,
+   "begin_shape_index": 24,
+   "end_shape_index": 726
+  },
+  {
+   "type": 24,
+   "instruction": "Keep left to take exit 66 onto 10 toward Southport/Sea World.",
+   "verbal_pre_transition_instruction": "Keep left to take exit 66 onto 10 toward Southport, Sea World.",
+   "verbal_transition_alert_instruction": "Keep left to take exit 66.",
+   "length": 7.426,
+   "time": 364.217,
+   "begin_shape_index": 726,
+   "end_shape_index": 920
+  }
+ ],
+ "syd-m5": [
+  {
+   "type": 18,
+   "instruction": "Turn right to take the ramp toward Eastern Suburbs/Wollongong/Canberra/Airport.",
+   "verbal_pre_transition_instruction": "Turn right to take the ramp toward Eastern Suburbs, Wollongong.",
+   "verbal_transition_alert_instruction": "Turn right to take the ramp toward Eastern Suburbs.",
+   "length": 9.472,
+   "time": 439.214,
+   "begin_shape_index": 58,
+   "end_shape_index": 275
+  },
+  {
+   "type": 24,
+   "instruction": "Keep left to stay on M1 toward Wollongong/Canberra/International Airport.",
+   "verbal_pre_transition_instruction": "Keep left to stay on M1 toward Wollongong, Canberra.",
+   "verbal_transition_alert_instruction": "Keep left to stay on M1.",
+   "length": 2.806,
+   "time": 144.389,
+   "begin_shape_index": 275,
+   "end_shape_index": 331
+  },
+  {
+   "type": 24,
+   "instruction": "Keep left to take M5 toward Liverpool/Canberra.",
+   "verbal_pre_transition_instruction": "Keep left to take M5 toward Liverpool, Canberra.",
+   "verbal_transition_alert_instruction": "Keep left to take M5.",
+   "length": 27.6,
+   "time": 1092.573,
+   "begin_shape_index": 331,
+   "end_shape_index": 834
+  },
+  {
+   "type": 23,
+   "instruction": "Keep right to take M5/M5 Motorway.",
+   "verbal_pre_transition_instruction": "Keep right to take M5, M5 Motorway.",
+   "verbal_transition_alert_instruction": "Keep right to take M5.",
+   "length": 11.615,
+   "time": 390.354,
+   "begin_shape_index": 834,
+   "end_shape_index": 960
+  },
+  {
+   "type": 21,
+   "instruction": "Take exit 5 onto Campbelltown Road toward Campbelltown.",
+   "verbal_pre_transition_instruction": "Take exit 5 onto Campbelltown Road toward Campbelltown.",
+   "verbal_transition_alert_instruction": "Take exit 5.",
+   "length": 0.789,
+   "time": 30.458,
+   "begin_shape_index": 960,
+   "end_shape_index": 975
+  },
+  {
+   "type": 24,
+   "instruction": "Keep left to take Campbelltown Road Offramp.",
+   "verbal_pre_transition_instruction": "Keep left to take Campbelltown Road Offramp.",
+   "verbal_transition_alert_instruction": "Keep left to take Campbelltown Road Offramp.",
+   "length": 1.1,
+   "time": 50.549,
+   "begin_shape_index": 975,
+   "end_shape_index": 1017
+  }
+ ],
+ "sarina": [
+  {
+   "type": 12,
+   "instruction": "Make a right U-turn at Shakespeare Street to stay on A1/Bruce Highway.",
+   "verbal_pre_transition_instruction": "Make a right U-turn at Shakespeare Street to stay on A1, Bruce Highway.",
+   "verbal_transition_alert_instruction": "Make a right U-turn at Shakespeare Street.",
+   "length": 6.482,
+   "time": 348.9,
+   "begin_shape_index": 15,
+   "end_shape_index": 127
+  }
+ ],
+ "uturns": [
+  {
+   "type": 12,
+   "instruction": "Make a right U-turn.",
+   "verbal_pre_transition_instruction": "Make a right U-turn.",
+   "verbal_transition_alert_instruction": "Make a right U-turn.",
+   "length": 0.555
+  },
+  {
+   "type": 12,
+   "instruction": "Make a right U-turn to stay on Temples Lane.",
+   "verbal_pre_transition_instruction": "Make a right U-turn to stay on Temples Lane.",
+   "verbal_transition_alert_instruction": "Make a right U-turn to stay on Temples Lane.",
+   "length": 0.736
+  }
+ ]
+}
