@@ -2,12 +2,12 @@
 // Below zoom 17 this does nothing at all (no requests, no timers, no views), so a zoomed-out map costs nothing extra.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Marker } from '@maplibre/maplibre-react-native';
+import { Marker, type MapRef } from '@maplibre/maplibre-react-native';
 import { fetchAddresses } from './api';
 import { c } from './theme';
-import { cellsFor, missingCells, pickLabels, showsNumbers, viewBox, type Pt } from './core/houseLabels';
+import { cellsFor, inFreeArea, missingCells, pickLabels, showsNumbers, viewBox, type Pt } from './core/houseLabels';
 
-export default function HouseNumbers({ center, zoom, bearing, width, height }: { center: { lat: number; lon: number } | null; zoom: number; bearing: number; width: number; height: number }) {
+export default function HouseNumbers({ center, zoom, bearing, width, height, mapRef, topPx, bottomPx }: { center: { lat: number; lon: number } | null; zoom: number; bearing: number; width: number; height: number; mapRef: React.RefObject<MapRef | null>; topPx: number; bottomPx: number }) {
   const on = !!center && showsNumbers(zoom);
   const have = useRef(new Map<string, Pt[]>()), failed = useRef(new Map<string, number>()), loading = useRef(new Set<string>());
   const [version, setVersion] = useState(0);
@@ -28,10 +28,18 @@ export default function HouseNumbers({ center, zoom, bearing, width, height }: {
     const pts: Pt[] = []; for (const arr of have.current.values()) pts.push(...arr);
     return pickLabels(pts, { lat, lon }, zoom, brg, width * 1.4, height * 1.6);
   }, [on, lat, lon, zoom, brg, width, height, version]);
+  // Numbers that would sit under the panels (route text on top, buttons below) are left out: where each one is on screen is asked of the map itself.
+  const [clear, setClear] = useState<Pt[] | null>(null);
+  useEffect(() => {
+    if (!on || labels.length === 0) { setClear(null); return; }
+    let gone = false;
+    Promise.all(labels.map((l) => mapRef.current!.project([l.lon, l.lat]))).then((px) => { if (!gone) setClear(labels.filter((_, i) => inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx))); }).catch(() => { if (!gone) setClear(null); }); // no answer from the map: show them all
+    return () => { gone = true; };
+  }, [labels, topPx, bottomPx, width, height]);
   if (!on) return null;
   return (
     <>
-      {labels.map((l) => (
+      {(clear ?? labels).map((l) => (
         <Marker key={`${l.hn}|${l.lat}|${l.lon}`} id={`hn-${l.hn}-${l.lat}-${l.lon}`} lngLat={[l.lon, l.lat]} anchor="center">
           <View style={s.tag} accessible={false} importantForAccessibility="no-hide-descendants" pointerEvents="none"><Text style={s.text}>{l.hn}</Text></View>
         </Marker>

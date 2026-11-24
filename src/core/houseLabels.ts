@@ -65,3 +65,8 @@ export const CLOSE_TO_DEST_M = 400, CLOSE_ZOOM = 17.2;
 export const cameraZoom = (base: number, numberedDestRemainingM: number | null) => (numberedDestRemainingM !== null && numberedDestRemainingM <= CLOSE_TO_DEST_M ? Math.max(base, CLOSE_ZOOM) : base);
 /** Square keys not yet loaded and not failed lately. */
 export const missingCells = (want: string[], have: Map<string, unknown>, failedAt: Map<string, number>, now: number, retryMs = 60_000) => want.filter((k) => !have.has(k) && now - (failedAt.get(k) ?? -Infinity) >= retryMs);
+
+/** Is a label at this screen point clear of the panels (top: the route text and search; bottom: the buttons) and on the screen? Labels under a panel are dropped. */
+export function inFreeArea(p: { x: number; y: number }, wPx: number, hPx: number, topPx: number, bottomPx: number, pad = 10): boolean {
+  return p.x >= pad && p.x <= wPx - pad && p.y >= topPx + pad && p.y <= hPx - bottomPx - pad;
+}

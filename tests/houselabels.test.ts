@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CELL_DEG, CLOSE_ZOOM, LABEL_ZOOM, MAX_LABELS, addressesUrl, cameraZoom, cellsFor, metresPerPixel, missingCells, parseAddresses, pickLabels, showsNumbers, toPixels, viewBox } from '../src/core/houseLabels';
+import { CELL_DEG, CLOSE_ZOOM, LABEL_ZOOM, MAX_LABELS, addressesUrl, cameraZoom, cellsFor, inFreeArea, metresPerPixel, missingCells, parseAddresses, pickLabels, showsNumbers, toPixels, viewBox } from '../src/core/houseLabels';
 
 const c = { lat: -21.16382, lon: 149.19018 }; // 49 Bridge Road
 describe('when numbers are shown', () => {
@@ -69,4 +69,18 @@ describe('wiring', () => {
   it('failures are quiet and not retried for a minute; at most 4 requests at once', () => { expect(comp).toContain('failed.current.set(k, Date.now())'); expect(comp).toContain('loading.current.size >= 4'); });
   it('the labels are hidden from screen readers and cannot be touched', () => expect(comp).toContain('importantForAccessibility="no-hide-descendants" pointerEvents="none"'));
   it('goes through our own login (the auth header) to our own server', () => { const api = readFileSync('src/api.ts', 'utf8'); expect(api).toContain('addressesUrl(config.addresses, box), { headers: authHeader() }'); expect(readFileSync('src/config.ts', 'utf8')).toContain('addresses: `${base}/addresses`'); });
+});
+
+describe('numbers stay out from under the panels', () => {
+  it('a label under the top panel, under the buttons, or off the screen is dropped; the open map keeps its numbers', () => {
+    expect(inFreeArea({ x: 200, y: 100 }, 400, 800, 200, 300)).toBe(false);  // under the route text
+    expect(inFreeArea({ x: 200, y: 700 }, 400, 800, 200, 300)).toBe(false);  // under the buttons
+    expect(inFreeArea({ x: 200, y: 450 }, 400, 800, 200, 300)).toBe(true);
+    expect(inFreeArea({ x: -30, y: 450 }, 400, 800, 200, 300)).toBe(false); expect(inFreeArea({ x: 420, y: 450 }, 400, 800, 200, 300)).toBe(false);
+  });
+  it('the screen asks the map where each label is, and the panels report their size', () => {
+    const comp = readFileSync('src/HouseNumbers.tsx', 'utf8'), app = readFileSync('App.tsx', 'utf8').split('\r\n').join('\n');
+    expect(comp).toContain('mapRef.current!.project([l.lon, l.lat])'); expect(comp).toContain('inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx)'); expect(comp).toContain('(clear ?? labels).map(');
+    expect(app).toContain('<Map ref={mapRef}'); expect(app).toContain('setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))'); expect(app).toContain('mapRef={mapRef} topPx={topH} bottomPx={bottomH}');
+  });
 });
