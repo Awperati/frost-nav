@@ -79,3 +79,23 @@ Measured earlier on the Pi: first (cold) routes 2.2, 4.7 and 6.3 s; repeat (warm
 Do 1 first (a warm-up script that runs after Valhalla starts, about 10 requests, a few seconds), measure cold versus warm again, and add 2
 only if the first route after an idle hour is still slow. Skip 3 and 4. Option 5 is the fallback if the owner mostly drives in NSW.
 Any of this changes the Pi, so each step needs the owner's OK, and each is reversible (remove the script, `docker compose up -d`).
+
+### Measurements (24 Nov 2026, read-only on the Pi, nothing changed or installed)
+One route far from the Sydney tiles (Perth CBD to Fremantle, `auto`), sent to Valhalla inside the Docker network, then the same route again.
+Times include about 105 ms of `docker exec` overhead.
+
+| | Cold (first) | Warm (second) |
+|---|---|---|
+| Time | 2,595 ms | 231 ms |
+| Disk read during the request (`/proc/diskstats`, sda) | 1,879 reads, 128,288 sectors = about 63 MB | about 0 |
+| Disk busy time (`ms_io`) | +2,336 ms (the whole request) | about 0 |
+| vmstat `wa` (CPU waiting on disk) | 21 %, 24 %, 12 % in the three busy seconds (idle otherwise 0 to 3 %) | 0 to 3 % |
+| vmstat `bi` (blocks in) | 21,696 to 32,756 KB/s | about 0 |
+
+Memory before and after: MemAvailable 2.42 GB then 2.40 GB, Cached 2.07 GB (no growth worth noting), swap used about 860 MB then 850 MB
+(the 13 MB of swap-in during the cold route is vmstat noise from other services).
+
+Reading: a cold route is disk-bound. The HDD was busy for essentially the whole 2.6 s and read about 63 MB for a 20 km route; a warm route
+is CPU only (0.1 s). That supports option 1 (warm-up requests): the cost of warming a region is tens of MB of cache, not the 1.4 GB.
+It does not support options 3 or 4. Each cold route in a new area costs about 2.5 s again, so a warm-up only helps for the areas it covers
+(Sydney and the owner's usual drives).
