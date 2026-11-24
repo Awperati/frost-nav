@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loopGood, loopQuality, searchLoop, LOOP_BUDGET, LOOP_TRIES } from '../src/core/loop';
+import { loopGood, loopQuality, searchLoop, pickOnContour, bearingDeg, LOOP_BUDGET, LOOP_TRIES, CIRCLE_TRIES } from '../src/core/loop';
 import { PlainError, RateLimitedError } from '../src/core/failure';
 import type { Route } from '../src/core/valhalla';
 
@@ -38,10 +38,10 @@ describe('searchLoop', () => {
   it('never makes more calls than the budget', async () => {
     let n = 0;
     await searchLoop(start, 5000, 0, async () => { n++; return mk(9000); });
-    expect(n).toBe(Math.min(LOOP_BUDGET, LOOP_TRIES.length));
+    expect(n).toBe(Math.min(LOOP_BUDGET - 4, LOOP_TRIES.length));
     n = 0;
-    await searchLoop(start, 5000, 0, async () => { n++; return mk(9000); }, 4);
-    expect(n).toBe(4);
+    await searchLoop(start, 5000, 0, async () => { n++; return mk(9000); }, undefined, 4);
+    expect(n).toBe(3); // 4 calls in all; the last one is kept for repairing a U-turn
   });
   it('a different direction is tried each time', async () => {
     const firsts: number[] = [];
@@ -63,7 +63,42 @@ describe('searchLoop', () => {
   });
   it('resizes the circle when far off', async () => {
     const sizes: number[] = [];
-    await searchLoop(start, 5000, 0, async (pts) => { sizes.push(Math.hypot(pts[1].lat - start.lat, pts[1].lon - start.lon)); return mk(10000); }, 3);
+    await searchLoop(start, 5000, 0, async (pts) => { sizes.push(Math.hypot(pts[1].lat - start.lat, pts[1].lon - start.lon)); return mk(10000); }, undefined, 4);
     expect(sizes[2]).toBeLessThan(sizes[0] * 1.2); // the second try is smaller than the first would be at the same shape
+  });
+});
+
+describe('contour loops', () => {
+  // a ring of points 1 km around the start, every 10 degrees
+  const ring = Array.from({ length: 36 }, (_, i) => { const b = i * 10 * Math.PI / 180; return { lat: start.lat + Math.cos(b) * 0.009, lon: start.lon + Math.sin(b) * 0.009 }; });
+  it('picks a contour point in the asked direction', () => {
+    const p = pickOnContour(start, ring, 90)!;
+    expect(Math.abs(bearingDeg(start, p) - 90)).toBeLessThan(26);
+  });
+  it('circles first, then the contour once the circles are used up', async () => {
+    let routes = 0, contours = 0;
+    await searchLoop(start, 5000, 0, async () => { routes++; return mk(9000); }, async () => { contours++; return ring; });
+    expect(contours).toBeGreaterThan(0);
+    expect(routes).toBeGreaterThan(CIRCLE_TRIES);
+    expect(routes + contours).toBeLessThanOrEqual(LOOP_BUDGET);
+  });
+  it('the contour waypoints form start, two contour points, start', async () => {
+    const seen: number[] = [];
+    await searchLoop(start, 5000, 0, async (p) => { seen.push(p.length); return mk(9000); }, async () => ring, 14);
+    expect(seen.slice(CIRCLE_TRIES).every((n) => n === 4)).toBe(true);
+  });
+  it('a contour service that is missing is skipped, not an error', async () => {
+    let n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => (n++ < 11 ? mk(9000) : mk(5000)), async () => { throw new PlainError('404'); });
+    expect(r.distanceM).toBe(5000);
+  });
+  it('a server limit on the contour call ends the search with the best loop', async () => {
+    const r = await searchLoop(start, 5000, 0, async () => mk(9000), async () => { throw new RateLimitedError(30); });
+    expect(r.distanceM).toBe(9000);
+  });
+  it('good loop from the contour is returned', async () => {
+    let n = 0;
+    const r = await searchLoop(start, 5000, 0, async (p) => { n++; return p.length === 4 && n > CIRCLE_TRIES ? mk(5000) : mk(9000); }, async () => ring);
+    expect(r.distanceM).toBe(5000);
   });
 });

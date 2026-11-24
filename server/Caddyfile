@@ -31,6 +31,15 @@
 		reverse_proxy valhalla:8002
 	}
 
+	# "How far can you get along the roads" lines, used to pick the waypoints of a running loop (same engine, same login, same limits as routing).
+	handle /isochrone* {
+		forward_auth auth:8081 {
+			uri /auth/verify
+				header_up X-Limit-Kind route
+		}
+		reverse_proxy valhalla:8002
+	}
+
 	# Address and place search (our own SQLite geocoder), same login.
 	handle /search {
 		route { # route keeps this order: check the login first, then rewrite to the Photon path

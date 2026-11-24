@@ -7,6 +7,7 @@ export const config = {
   valhalla: `${base}/route`,
   search: `${base}/search`,
   trace: `${base}/trace_attributes`,
+  isochrone: `${base}/isochrone`,
   auth: `${base}/auth`,
   tiles: `${base}/tiles/${tileset}/{z}/{x}/{y}`,
   glyphs: undefined as string | undefined, // the style has no text layers yet

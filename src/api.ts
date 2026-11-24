@@ -5,7 +5,7 @@ import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './
 import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
 import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
-import { RateLimitedError, fromFetchError, fromStatus } from './core/failure';
+import { PlainError, RateLimitedError, fromFetchError, fromStatus } from './core/failure';
 import { searchLoop } from './core/loop';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,8 +39,19 @@ export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
 }
 
 /** Loop of about `targetM` metres: tries a few shapes and keeps the best (see searchLoop). */
+/** Points on the line "this many km away along the roads" around a place (Valhalla isochrone, distance contour). */
+async function fetchContour(start: Place, km: number): Promise<Place[]> {
+  const body = { locations: [{ lat: start.lat, lon: start.lon }], costing: 'pedestrian', contours: [{ distance: km }], polygons: false, denoise: 0.2, generalize: 20 };
+  const res = await post(config.isochrone, body, 15000);
+  if (!res.ok) throw new PlainError('No contour service.');
+  const j: any = await res.json().catch(() => ({}));
+  const line: unknown = j?.features?.[0]?.geometry?.coordinates;
+  return Array.isArray(line) ? line.filter((c) => Array.isArray(c) && c.length >= 2).map((c: number[]) => ({ lat: c[1], lon: c[0] })) : [];
+}
+
+/** Loop of about `targetM` metres: tries a few shapes and keeps the best (see searchLoop). */
 export function fetchLoop(start: Place, targetM: number, headingDeg: number, mode: Mode): Promise<Route> {
-  return searchLoop(start, targetM, headingDeg, (pts) => fetchRoute(pts, mode));
+  return searchLoop(start, targetM, headingDeg, (pts) => fetchRoute(pts, mode), fetchContour);
 }
 
 /** Speed limits along a driving route (Valhalla trace_attributes). Best effort: no data means no sign. */
