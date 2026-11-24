@@ -6,7 +6,7 @@ import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progr
 import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
 import { RateLimitedError, fromFetchError, fromStatus } from './core/failure';
-import { correctScale, loopWaypoints } from './core/loop';
+import { searchLoop } from './core/loop';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,17 +38,9 @@ export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
   return r;
 }
 
-/** Loop of about `targetM` metres: route, measure, rescale, route again (max 3 tries). */
-export async function fetchLoop(start: Place, targetM: number, headingDeg: number, mode: Mode): Promise<Route> {
-  let scale = 0.7;
-  let best: Route | null = null;
-  for (let i = 0; i < 3; i++) {
-    const r = await fetchRoute(loopWaypoints(start, targetM, headingDeg, 4, scale), mode);
-    if (!best || Math.abs(r.distanceM - targetM) < Math.abs(best.distanceM - targetM)) best = r;
-    if (Math.abs(r.distanceM - targetM) / targetM < 0.1) break;
-    scale = correctScale(scale, targetM, r.distanceM);
-  }
-  return best!;
+/** Loop of about `targetM` metres: tries a few shapes and keeps the best (see searchLoop). */
+export function fetchLoop(start: Place, targetM: number, headingDeg: number, mode: Mode): Promise<Route> {
+  return searchLoop(start, targetM, headingDeg, (pts) => fetchRoute(pts, mode));
 }
 
 /** Speed limits along a driving route (Valhalla trace_attributes). Best effort: no data means no sign. */

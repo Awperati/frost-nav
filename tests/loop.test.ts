@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { loopGood, loopQuality, searchLoop, LOOP_BUDGET, LOOP_TRIES } from '../src/core/loop';
+import { PlainError, RateLimitedError } from '../src/core/failure';
+import type { Route } from '../src/core/valhalla';
+
+const start = { lat: -21.14, lon: 149.19 };
+const mk = (distanceM: number, shape: [number, number][] = [[149.19, -21.14], [149.2, -21.14], [149.2, -21.13], [149.19, -21.14]], uturns = 0): Route => ({
+  distanceM, timeS: 1, shape, maneuvers: Array.from({ length: uturns }, () => ({ text: '', type: 12, lengthM: 1, timeS: 1, shapeStart: 0, shapeEnd: 1 })),
+});
+
+describe('loopQuality', () => {
+  it('length error is a fraction of the target', () => expect(loopQuality(mk(5500), 5000).err).toBeCloseTo(0.1));
+  it('a route that goes out and back on the same road retraces half', () => {
+    const q = loopQuality(mk(5000, [[149.19, -21.14], [149.2, -21.14], [149.19, -21.14]]), 5000);
+    expect(q.retrace).toBeCloseTo(0.5);
+  });
+  it('a round trip has no retrace', () => expect(loopQuality(mk(5000), 5000).retrace).toBe(0));
+  it('counts U-turns', () => expect(loopQuality(mk(5000, undefined, 2), 5000).uturns).toBe(2));
+  it('good = within 10%, retrace at most 15%, no U-turn', () => {
+    expect(loopGood({ err: 0.09, retrace: 0.1, uturns: 0 })).toBe(true);
+    expect(loopGood({ err: 0.11, retrace: 0, uturns: 0 })).toBe(false);
+    expect(loopGood({ err: 0, retrace: 0.2, uturns: 0 })).toBe(false);
+    expect(loopGood({ err: 0, retrace: 0, uturns: 1 })).toBe(false);
+  });
+});
+
+describe('searchLoop', () => {
+  it('stops at the first good loop', async () => {
+    let n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => { n++; return mk(5100); });
+    expect(n).toBe(1); expect(r.distanceM).toBe(5100);
+  });
+  it('keeps trying other shapes, then returns the best one (a U-turn loses to a clean loop)', async () => {
+    const lengths = [5050, 5050, 5200]; let n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => { const i = n++; return i < 2 ? mk(lengths[i], undefined, 1) : mk(lengths[2]); });
+    expect(n).toBe(3); expect(r.distanceM).toBe(5200);
+  });
+  it('never makes more calls than the budget', async () => {
+    let n = 0;
+    await searchLoop(start, 5000, 0, async () => { n++; return mk(9000); });
+    expect(n).toBe(Math.min(LOOP_BUDGET, LOOP_TRIES.length));
+    n = 0;
+    await searchLoop(start, 5000, 0, async () => { n++; return mk(9000); }, 4);
+    expect(n).toBe(4);
+  });
+  it('a different direction is tried each time', async () => {
+    const firsts: number[] = [];
+    await searchLoop(start, 5000, 0, async (pts) => { firsts.push(Math.round(pts[1].lat * 1e4)); return mk(9000); });
+    expect(new Set(firsts).size).toBeGreaterThan(5);
+  });
+  it('a place with no route for one shape moves on to the next', async () => {
+    let n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => { if (n++ === 0) throw new PlainError('none'); return mk(5000); });
+    expect(n).toBe(2); expect(r.distanceM).toBe(5000);
+  });
+  it('a server limit after one result returns that result', async () => {
+    let n = 0;
+    const r = await searchLoop(start, 5000, 0, async () => { if (n++ === 1) throw new RateLimitedError(30); return mk(7000); });
+    expect(r.distanceM).toBe(7000); expect(n).toBe(2);
+  });
+  it('a server limit with nothing yet is thrown', async () => {
+    await expect(searchLoop(start, 5000, 0, async () => { throw new RateLimitedError(30); })).rejects.toBeInstanceOf(RateLimitedError);
+  });
+  it('resizes the circle when far off', async () => {
+    const sizes: number[] = [];
+    await searchLoop(start, 5000, 0, async (pts) => { sizes.push(Math.hypot(pts[1].lat - start.lat, pts[1].lon - start.lon)); return mk(10000); }, 3);
+    expect(sizes[2]).toBeLessThan(sizes[0] * 1.2); // the second try is smaller than the first would be at the same shape
+  });
+});
