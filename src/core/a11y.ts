@@ -24,3 +24,25 @@ export function speedSignLabel(limitKph: number | null, speedKph: number, over: 
   if (limitKph === null) return `Speed limit unknown. ${you}.`;
   return `Speed limit ${limitKph}. ${you}${over ? ', over the limit' : ''}.`;
 }
+
+/** The smallest a tap target should be, in dp (Android and WCAG 2.5.8 guidance). */
+export const TOUCH_MIN_DP = 48;
+
+/**
+ * What a screen reader says about the next turn. The distance is rounded into a few bands, so the words change only when a band is crossed:
+ * the line is a live region, and a number that changed every second would be read out every second.
+ */
+export function turnDistanceBand(m: number): string {
+  if (m < 50) return 'now';
+  if (m < 100) return '50 metres';
+  if (m < 200) return '100 metres';
+  if (m < 300) return '200 metres';
+  if (m < 500) return '300 metres';
+  if (m < 1000) return '500 metres';
+  const km = Math.round(m / 500) / 2; // 1, 1.5, 2 ...
+  return `${km} ${km === 1 ? 'kilometre' : 'kilometres'}`;
+}
+export function turnLabel(distToNextM: number, remainingM: number): string {
+  const band = turnDistanceBand(distToNextM), left = remainingM >= 10000 ? Math.round(remainingM / 1000) : Math.round(remainingM / 500) / 2;
+  return `${band === 'now' ? 'The turn is now' : `${band} to the next turn`}, ${left} ${left === 1 ? 'kilometre' : 'kilometres'} left`;
+}

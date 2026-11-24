@@ -104,7 +104,7 @@ export class RouteTracker {
     }
     const expected = this.along + Math.min(speedMs ?? 0, this.opts.maxSpeedMs ?? 45) * dtS;
     let s = snap(this.route.shape, this.cum, p, 0, this.along - NEAR_BACK_M, this.along + windowM, expected, this.heading);
-    if (s.distFromRouteM > this.opts.offRouteM) {
+    if (s.distFromRouteM > this.opts.offRouteM && !this.jumpedOff) { // (after a jump the rest of the route is not searched: reflections can land next to another leg of a route that doubles back)
       const wide = snap(this.route.shape, this.cum, p, 0, this.along - BACK_M, Infinity, expected, this.heading);
       if (wide.distFromRouteM <= this.opts.offRouteM && wide.alongM > this.along + windowM) {
         // far ahead along the route (after a tunnel): one fix is not enough, a single jumpy fix near a later part of the route must not move you there

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { c, font, radius, space, disabledOpacity } from './theme';
+import { TOUCH_MIN_DP } from './core/a11y';
 import { login } from './auth';
 import { loginMessage } from './core/session';
 
@@ -39,8 +40,8 @@ const s = StyleSheet.create({
   logo: { width: 96, height: 96, alignSelf: 'flex-start' },
   h1: { color: c.ice, ...font.h1 } as any,
   body: { color: c.muted, ...font.body } as any,
-  input: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 14, paddingVertical: 12, ...font.input },
+  input: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 14, paddingVertical: 12, minHeight: TOUCH_MIN_DP, ...font.input },
   err: { color: c.error, ...font.label } as any,
-  button: { backgroundColor: c.iceDeep, borderRadius: radius.button, paddingVertical: 14, alignItems: 'center' },
+  button: { backgroundColor: c.iceDeep, borderRadius: radius.button, paddingVertical: 14, minHeight: TOUCH_MIN_DP, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: c.navy, ...font.button } as any,
 });

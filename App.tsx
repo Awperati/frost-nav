@@ -31,7 +31,7 @@ import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
-import { loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, voiceLabel } from './src/core/a11y';
+import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
 
 const MODES: Mode[] = ['drive', 'walk', 'run'];
@@ -325,8 +325,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
-        {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM) : undefined}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
@@ -395,8 +395,8 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.navy },
   map: { flex: 1 },
   top: { position: 'absolute', top: 48, left: space.pad, right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
-  search: { backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, marginBottom: 8 },
-  result: { paddingVertical: 8, borderTopColor: c.panel, borderTopWidth: 1 },
+  search: { backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, marginBottom: 8, minHeight: TOUCH_MIN_DP },
+  result: { paddingVertical: 8, borderTopColor: c.panel, borderTopWidth: 1, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
   resultRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   resultDist: { color: c.iceDeep, fontSize: 13, fontWeight: '600' },
   resultTitle: { color: c.ice, fontSize: 16, fontWeight: '600' },
@@ -405,7 +405,7 @@ const s = StyleSheet.create({
   sub: { color: c.muted, fontSize: 14, marginTop: 4 },
   bottom: { position: 'absolute', bottom: 24, left: space.pad, right: space.pad, gap: space.choiceGap },
   row: { flexDirection: 'row', gap: space.choiceGap, flexWrap: 'wrap' },
-  chip: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 16 },
+  chip: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 16, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
   chipOn: { backgroundColor: c.iceDeep },
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
@@ -418,7 +418,7 @@ const s = StyleSheet.create({
   endBtn: { backgroundColor: c.iceDeep, paddingHorizontal: 28 },
   endText: { color: c.navy, fontSize: 16, fontWeight: '700' },
   menu: { position: 'absolute', right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: 6 },
-  menuItem: { paddingVertical: 12, paddingHorizontal: 20 },
+  menuItem: { paddingVertical: 12, paddingHorizontal: 20, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
   menuText: { color: c.ice, fontSize: 16 },
   // the credit sits on the map, so it gets its own dark background: grey text on a bright map is unreadable in daylight
   credit: { color: c.muted, fontSize: 12, textAlign: 'center', backgroundColor: c.navy, borderRadius: radius.pill, paddingVertical: 3, paddingHorizontal: 10, alignSelf: 'center', overflow: 'hidden' },
