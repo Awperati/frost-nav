@@ -51,3 +51,31 @@ Install 0.1.1 (or the next build) through Obtainium first. Each item says what y
 - [ ] Arrive: "You have arrived." once, and the route clears.
 - [ ] Walk/run: same checks with mode Walk or Run; a reroute needs about 10 seconds off route.
 - [ ] A loop (3 km): it ends back where it started and does not say "arrived" at the start.
+
+## Cold-route speed on the Pi (plan only, nothing changed on the Pi)
+Measured earlier on the Pi: first (cold) routes 2.2, 4.7 and 6.3 s; repeat (warm) routes 0.04 to 2.6 s.
+
+### What makes a route cold
+- Valhalla reads its road graph from one 1.42 GB file, `valhalla_tiles.tar`, on `/mnt/TOURO_S` (a spinning HDD formatted exFAT).
+  The file is memory-mapped, so "cold" means the pages for the roads around the route are not in the Linux page cache yet and each
+  one is a random read from the HDD (about 10 ms a seek, and the disk is shared with other services).
+- A route across town touches a few hundred tile pages; a first request after idle, a restart, or after the kernel dropped the cache
+  (4 GB Pi, about 2.4 GB available, about 900 MB of swap in use) pays that cost. Warm routes only compute.
+- Not the CPU: the warm times are 0.04 to 2.6 s for the same routes.
+- Not measured yet (read-only checks I can run once the owner OKs touching the Pi): `iostat -x 1` during a cold route (HDD busy and await),
+  `grep -E 'Cached|SwapCached' /proc/meminfo` before and after, and the same route run twice.
+
+### Options (cheapest first). RAM cost is page cache, which the kernel gives back under pressure, unless stated.
+| # | Option | What it does | RAM cost on the Pi | Risk |
+|---|---|---|---|---|
+| 1 | Warm-up requests after the container starts | A small script sends 5 to 10 routes (Sydney CBD to suburbs, a long NSW route) to Valhalla through its own port, so the hot tiles are in cache before the owner's first request. No login needed (it talks to Valhalla inside the Docker network). | About 50 to 150 MB of cache, not pinned | None. Does nothing if Valhalla restarts later unless it runs on every start. |
+| 2 | Keep-warm: repeat option 1 every 20 to 30 minutes (cron or a loop in a sidecar) | Stops the kernel from evicting the Sydney tiles while the Pi is busy with media. | Same, plus 1 tiny process | Wakes the HDD, so it never spins down. The HDD is already busy with other services. |
+| 3 | Read the whole tar once at start (`cat valhalla_tiles.tar > /dev/null`) | Fills the cache with all of Australia. | Up to 1.4 GB of cache, evicted first under pressure, and it pushes media cache out | Slow first minute (HDD sequential, roughly 15 to 30 s), evicts other services' cache. Not recommended on 4 GB. |
+| 4 | Pin the hot region in RAM (`vmtouch -l` on a regional extract) | Guaranteed warm. | Locked RAM, 300 MB or more, not given back | Risks swapping the media services. Only if the first two options are not enough. |
+| 5 | Smaller graph: build NSW (or Sydney plus a corridor) only, about 300 MB | The whole graph fits in cache. | 300 MB of cache | A rebuild on the PC (about 15 to 60 min), a copy to the Pi, and routes outside NSW stop working. |
+| 6 | Put the tar on faster storage (SD card or a USB SSD) | Seeks drop from about 10 ms to under 1 ms. | None | SD card is 90 % full with 5.6 GB free (needs 1.4 GB, plus wear); an SSD is new hardware. |
+
+### Recommendation
+Do 1 first (a warm-up script that runs after Valhalla starts, about 10 requests, a few seconds), measure cold versus warm again, and add 2
+only if the first route after an idle hour is still slow. Skip 3 and 4. Option 5 is the fallback if the owner mostly drives in NSW.
+Any of this changes the Pi, so each step needs the owner's OK, and each is reversible (remove the script, `docker compose up -d`).

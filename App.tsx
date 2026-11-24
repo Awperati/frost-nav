@@ -11,6 +11,8 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
+import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
+import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
 import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
@@ -37,6 +39,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') verifyLogin(); });
     return () => sub.remove();
   }, []);
+  // Saved places (Home, Work, last 10 destinations): on this phone only.
+  const [places, setPlaces] = useState<PlacesState>(emptyPlaces());
+  const [saving, setSaving] = useState<'home' | 'work' | null>(null); // the next place you pick is saved here
+  useEffect(() => { loadPlaces().then(setPlaces); }, []);
+  const updatePlaces = (f: (p: PlacesState) => PlacesState) => setPlaces((p) => { const n = f(p); savePlaces(n); return n; });
+  const slotName = (slot: 'home' | 'work') => (slot === 'home' ? 'Home' : 'Work');
+  const startSaving = (slot: 'home' | 'work') => { setSaving(slot); setMsg(`Search a place to save as ${slotName(slot)}`); };
+  const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(p); };
+  const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
@@ -52,6 +63,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [msg, setMsg] = useState('Waiting for GPS');
   const [dest, setDest] = useState<Place | null>(null);
   const [pickup, setPickup] = useState<Place | null>(null); // set by a Flash link: route starts here, not at the GPS fix
+  useEffect(() => { if (dest) updatePlaces((s) => addRecent(s, dest)); }, [dest]);
   const said = useRef(new Set<string>());
   const posRef = useRef<Place | null>(null);
   const [q, setQ] = useState('');
@@ -186,11 +198,27 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           <>
             <TextInput style={s.search} placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
             {results.map((r, i) => (
-              <Pressable key={i} style={s.result} onPress={() => { setQ(''); setResults([]); setPickup(null); setDest(r.place); }}>
+              <Pressable key={i} style={s.result} onPress={() => chooseDest(r.place)}>
                 <Text style={s.resultTitle}>{r.title}</Text>
                 {!!r.subtitle && <Text style={s.resultSub}>{r.subtitle}</Text>}
               </Pressable>
             ))}
+            {!q && !results.length && (
+              <>
+                <View style={s.row}>
+                  {(['home', 'work'] as const).map((slot) => (
+                    <Pressable key={slot} onPress={() => slotTap(slot)} onLongPress={() => startSaving(slot)} style={[s.chip, saving === slot && { borderColor: c.iceDeep }]}>
+                      <Text style={s.chipText}>{slotName(slot)}{places[slot] ? '' : ' (set)'}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {places.recent.slice(0, 5).map((r) => (
+                  <Pressable key={`${r.lat},${r.lon}`} style={s.result} onPress={() => chooseDest(toPlace(r))}>
+                    <Text style={s.resultTitle}>{r.label}</Text>
+                  </Pressable>
+                ))}
+              </>
+            )}
           </>
         )}
         {route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
@@ -209,6 +237,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
       {menuOpen && (
         <View style={s.menu}>
+          <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
           <Pressable onPress={() => setMenuOpen(false)} style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
         </View>
