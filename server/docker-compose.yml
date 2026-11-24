@@ -38,3 +38,11 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     volumes: ["${GEOCODER_DIR:?set GEOCODER_DIR}:/data:ro"]
+  warmup:
+    # Sends greater-Sydney routes to Valhalla each time it comes up (see warmup.sh). Beside it, never in front of it.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 16m
+    command: ["sh", "/warmup.sh"]
+    volumes: ["./warmup.sh:/warmup.sh:ro"]
+    depends_on: [valhalla]
