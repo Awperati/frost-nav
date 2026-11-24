@@ -68,3 +68,24 @@ describe('a GPS jump does not reach the sign', () => {
   });
   it('is wired', () => { expect(app).toContain('speed.current = speedFilter.current.next(l.coords.speed, fix);'); });
 });
+
+import { RouteTracker, TRACKER_DEFAULTS, cumulative } from '../src/core/progress';
+import { pointAlong } from '../src/core/deadReckon';
+describe('a replay on the long Sams Road leg (2.8 km, Mater route)', () => {
+  const mater = JSON.parse(readFileSync('tests/fixtures/mackay-drive-mater.json', 'utf8')), cum = cumulative(mater.shape);
+  const sams = mater.maneuvers.find((m: Maneuver) => m.text.startsWith('Turn left onto Sams Road')) as Maneuver;
+  function drive(kmh: number) {
+    const tr = new RouteTracker(mater, TRACKER_DEFAULTS.drive), said = new Set<string>(), v = kmh / 3.6, out: { sec: number; at: string; text: string }[] = []; let last = -99;
+    for (let sec = 0; cum[sams.shapeStart] - 200 + v * sec < cum[sams.shapeStart + 104] + 5; sec++) {
+      const p = tr.update(pointAlong(mater.shape, cum, cum[sams.shapeStart] - 200 + v * sec), 1_000_000 + sec * 1000, v); if (!p.next) continue;
+      const pr = nextPrompt(p.next, p.distToNextM, v, said, p.then, sec - last) ?? continuePrompt(p.next, p.distToNextM, said, sec - last); if (pr) { last = sec; out.push({ sec, at: pr.at, text: pr.text }); }
+    }
+    return out;
+  }
+  it('at 100 km/h: "Continue", then one "In 2 kilometres" call, far, near, now', () => {
+    const o = drive(100), after = o.slice(o.findIndex((x) => /^Continue for/.test(x.text)) + 1);
+    expect(after.map((x) => x.at)).toEqual(['early', 'far', 'near', 'now']); expect(after[0].text).toMatch(/^In (2|1\.9) kilometres, turn left onto Willetts Road/);
+    for (let i = 1; i < o.length; i++) expect(o[i].sec - o[i - 1].sec).toBeGreaterThanOrEqual(o[i].at === 'now' ? 1 : 4);
+  });
+  it('at 70 km/h (a plain road): no early call, as before', () => { const o = drive(70); expect(o.some((x) => x.at === 'early')).toBe(false); expect(o.filter((x) => /^Continue for/.test(x.text))).toHaveLength(1); });
+});

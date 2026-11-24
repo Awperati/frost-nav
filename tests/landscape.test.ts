@@ -43,12 +43,14 @@ describe('sideways with the keyboard', () => {
   it('the keyboard is not the full-screen box, and the buttons step aside while it is up; the idle hint is left out sideways', () => {
     expect(app).toContain('returnKeyType="search" disableFullscreenUI />');
     expect(app).toContain("Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height))))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbdH(0))");
-    expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0) && { display: 'none' }, land ?");
+    expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ?");
     expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
-    expect(app).toContain("land && (kbd || results.length > 0) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 24 - (kbd ? kbdH + 32 : results.length > 0 ? 0 : bottomH))'); // results get the whole column
+    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 24 - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH))'); // results get the whole column
   });
 });
 
 describe('sideways menu', () => {
   it('the menu sits at the bottom right (the buttons are in the left column, so their height does not push it off the top)', () => expect(app).toContain("<View style={[s.menu, { bottom: land ? 12 : bottomH + 16 }]} accessibilityViewIsModal>"));
 });
+
+describe('sideways arrival card', () => it('has the column to itself: no search box or recent list above it, no buttons below', () => { expect(app).toContain('{!navigating && !(land && arrivedCard) && ('); expect(app).toContain('results.length > 0 || !!arrivedCard'); }));
