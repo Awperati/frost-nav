@@ -113,3 +113,13 @@ runs continuously either way; asking for 2 fixes a second instead of 1 costs a l
 percent more per hour of navigation, and the arrow glide adds a small amount of CPU for 20 redraws a second of one map source.
 Measure it on the phone: note the battery % and `adb shell dumpsys batterystats` (or Settings, Battery usage) after a one hour drive on 0.1.2
 and on 0.1.3. If it is too much, the cheap fixes are: keep 1 s / 2 m again when speed is under 1 m/s, or glide at 10 redraws a second.
+
+## Emulator checks (24 Nov 2026)
+Release APKs are arm64-only, so they crash on the x86_64 frostnav AVD ("couldn't find DSO to load: libreactnative.so"; 0.1.2 does the same). Install, icon and
+signature checks work there; the app itself does not. Later job: add x86_64 to debug builds only (`-PreactNativeArchitectures=arm64-v8a,x86_64` in a debug script),
+so the arrow, mock-GPS drive, arrival and flight-mode checks can run on the emulator. Until then the owner's phone covers them (device test list above).
+
+## Search near you (geocoder)
+`geocode.db` has an R*Tree `geo` table (`addGeoIndex` in `server/geocoder/src/core.ts`; `node src/addgeo.ts <db>` adds it to an old file). With a position, the
+200 most important text matches are read as before, then matches within 5, 25 and 100 km are added (stops at 40 found), and the same ranking runs (exact name first,
+good matches nearest first). Skipped when fewer than 200 matches exist. An old db without `geo` still works. The index adds about 350 MB.
