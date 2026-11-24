@@ -99,3 +99,17 @@ Reading: a cold route is disk-bound. The HDD was busy for essentially the whole 
 is CPU only (0.1 s). That supports option 1 (warm-up requests): the cost of warming a region is tens of MB of cache, not the 1.4 GB.
 It does not support options 3 or 4. Each cold route in a new area costs about 2.5 s again, so a warm-up only helps for the areas it covers
 (Sydney and the owner's usual drives).
+
+## Arrow, glide and GPS rate (battery note)
+Changed on the owner's request after a real drive (0.1.3):
+- The "me" dot is now a heading arrow (ice fill, navy outline), drawn above the route line, labels and buildings (route and arrow layers are
+  always mounted in that order, so the arrow can no longer end up underneath after a new route).
+- GPS updates were every 2 m or 1 s, now every 1 m or 0.5 s (`GPS_UPDATES` in `src/core/puck.ts`, tested as exactly half of `GPS_OLD`).
+- The arrow glides between fixes (about 20 redraws a second of the arrow only, not of the whole screen).
+- The route line is trimmed as you travel: only the part ahead of your snapped position is drawn. A reroute starts with the whole new line.
+
+Battery cost (an estimate, not measured: I have no phone to measure on). While navigating the screen is on and dominates the drain. The GPS chip
+runs continuously either way; asking for 2 fixes a second instead of 1 costs a little extra CPU wake-up and radio work, I would expect a few
+percent more per hour of navigation, and the arrow glide adds a small amount of CPU for 20 redraws a second of one map source.
+Measure it on the phone: note the battery % and `adb shell dumpsys batterystats` (or Settings, Battery usage) after a one hour drive on 0.1.2
+and on 0.1.3. If it is too much, the cheap fixes are: keep 1 s / 2 m again when speed is under 1 m/s, or glide at 10 redraws a second.
