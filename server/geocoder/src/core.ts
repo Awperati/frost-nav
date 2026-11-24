@@ -2,6 +2,7 @@
 // Documents are stored most-important-first, so a rowid-ordered FTS scan stops after the first few matches
 // instead of scoring millions of addresses. No network, no Google data.
 import type { DatabaseSync } from 'node:sqlite';
+import { buildCategoryTable, categoryRows } from './categories.ts';
 
 /** 2 = every row also carries two grid-cell words (0.1 and 1 degree cells), so "near me" is a word match, not a scan. */
 export const DB_VERSION = 2;
@@ -48,6 +49,7 @@ export class Builder {
       INSERT INTO fts(fts) VALUES ('optimize');
       PRAGMA user_version = ${DB_VERSION};
     `);
+    buildCategoryTable(db, db);
   }
 }
 
@@ -130,6 +132,15 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
   const toks = tokens(q);
   if (!toks.length) return [];
   const first = run(db, toks, near, limit);
+  // a generic word (hospital, servo, atm): places of that kind, nearest first, above places that only have the word in their name
+  if (near) {
+    const cat = categoryRows(db, toks, near, limit);
+    if (cat.length) {
+      const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) })).sort((a, b) => a.distKm! - b.distKm!);
+      const seen = new Set(hits.slice(0, limit).map((h) => h.id));
+      return [...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
+    }
+  }
   if (first.full || toks.length < 2) return first.hits;
   const town = findTown(db, toks);
   if (!town) return first.hits;

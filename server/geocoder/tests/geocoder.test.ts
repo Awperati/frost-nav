@@ -258,3 +258,40 @@ describe('shops and brands near you (searched from Mackay)', () => {
   it('woolies means Woolworths', () => expect(search(mk([shop({ name: 'Woolworths', lat: -21.15, lon: 149.19 })]), 'woolies', m)[0].name).toBe('Woolworths'));
   it('apostrophes in the query are ignored', () => expect(tokens("Domino's  Pizza")).toEqual(['dominos', 'pizza']));
 });
+
+describe('generic words are a kind of place (category tier)', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const m = { lat: -21.14, lon: 149.19 };
+  const data = [
+    d_({ name: 'Hospital Bridge Fishing Pier', kind: 'man_made:pier', imp: 0.2, lat: -21.15, lon: 149.19 }),
+    d_({ name: 'Mackay Base Hospital', kind: 'amenity:hospital', imp: 0.01, lat: -21.17, lon: 149.17 }),
+    d_({ name: 'Mater Hospital', kind: 'amenity:hospital', imp: 0.02, lat: -21.20, lon: 149.20 }),
+    d_({ name: 'Royal Prince Alfred Hospital', kind: 'amenity:hospital', imp: 0.5, lat: -33.89, lon: 151.18 }),
+    d_({ name: 'Shell Coles Express', kind: 'amenity:fuel', imp: 0.001, lat: -21.13, lon: 149.19 }),
+    d_({ name: 'BP Servo Sydney', kind: 'amenity:fuel', imp: 0.001, lat: -33.9, lon: 151.2 }),
+    d_({ name: 'Servo Street Cafe', kind: 'amenity:cafe', imp: 0.3, lat: -21.14, lon: 149.19 }),
+    d_({ name: 'ANZ', kind: 'amenity:atm', imp: 0.001, lat: -21.14, lon: 149.185 }),
+  ];
+  it('"hospital": real hospitals first, nearest first, then the name-only match', () => {
+    const r = search(mk(data), 'hospital', m, 6).map((h) => h.name);
+    expect(r.slice(0, 3)).toEqual(['Mackay Base Hospital', 'Mater Hospital', 'Royal Prince Alfred Hospital']);
+    expect(r).toContain('Hospital Bridge Fishing Pier'); expect(r.indexOf('Hospital Bridge Fishing Pier')).toBeGreaterThan(2);
+  });
+  it('"servo" and "petrol station" mean fuel, the cafe called Servo Street comes after', () => {
+    expect(search(mk(data), 'servo', m, 3)[0].name).toBe('Shell Coles Express');
+    expect(search(mk(data), 'petrol station', m, 3)[0].name).toBe('Shell Coles Express');
+  });
+  it('"atm" finds the ATM', () => expect(search(mk(data), 'atm', m, 3)[0].name).toBe('ANZ'));
+  it('without a position a generic word is just a text search', () => { const r = search(mk(data), 'hospital', null, 6); expect(r.length).toBeGreaterThan(0); expect(r[0].distKm).toBeUndefined(); });
+  it('a longer query is not a category ("hospital bridge")', () => expect(search(mk(data), 'hospital bridge', m, 3)[0].name).toBe('Hospital Bridge Fishing Pier'));
+});
+
+describe('more categories', () => {
+  it('"airport" finds the aerodrome, not a street or a security office with Airport in the name', () => {
+    const x = openDb(':memory:'); const b = new Builder(x);
+    b.add(d_({ name: 'Airport Security', kind: 'office:security', imp: 0.01, lat: -12.40, lon: 130.88 }));
+    b.add(d_({ name: 'Darwin International Airport', kind: 'aeroway:aerodrome', imp: 0.01, lat: -12.41, lon: 130.87 }));
+    b.finish();
+    expect(search(x, 'airport', { lat: -12.46, lon: 130.84 }, 3)[0].name).toBe('Darwin International Airport');
+  });
+});

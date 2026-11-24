@@ -1,8 +1,13 @@
 // Serves geocode.db read-only. GET /api?q=...&lat=..&lon=..&limit=.. -> Photon-shaped GeoJSON. Caddy puts the login in front.
 import http from 'node:http';
+import { existsSync } from 'node:fs';
+import { attachCategories } from './categories.ts';
 import { openDb, search, toGeoJson } from './core.ts';
 
 const db = openDb(process.env.GEOCODE_DB ?? '/data/geocode.db', true);
+// the small category file (hospital, servo, atm ...) sits next to the big one; optional
+const catPath = process.env.GEOCODE_CAT ?? '/data/geocode-cat.db';
+if (existsSync(catPath)) attachCategories(db, openDb(catPath, true));
 http.createServer((req, res) => {
   try {
     const u = new URL(req.url ?? '/', 'http://x');
