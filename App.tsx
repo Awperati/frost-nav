@@ -16,7 +16,7 @@ import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
 import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
-import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
+import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
 import { loadCorrections, saveCorrections, wipeCorrections } from './src/correctionsStore';
 import { CORRECTION_TAG, DIRECTIONS, MOVE_STEPS, applyCorrection, canMove, emptyCorrections, moveLabel, nudge, resetCorrection, setCorrection, type CorrectionsState } from './src/core/corrections';
@@ -89,6 +89,12 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const slotName = (slot: 'home' | 'work') => (slot === 'home' ? 'Home' : 'Work');
   const startSaving = (slot: 'home' | 'work') => { setSaving(slot); setMsg(`Search a place to save as ${slotName(slot)}`); };
   const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(applyCorrection(p, corrRef.current)); };
+  // Long-press a saved place: Remove (and Change for Home/Work). Remove can be undone for a few seconds.
+  const [pick, setPick] = useState<PlaceRef | null>(null);
+  const [undo, setUndo] = useState<{ prev: PlacesState; label: string } | null>(null);
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), UNDO_MS); return () => clearTimeout(t); }, [undo]);
+  const removeSaved = (ref: PlaceRef) => { const label = refLabel(places, ref); if (!label) { setPick(null); return; } setUndo({ prev: places, label }); updatePlaces((s) => removePlace(s, ref)); setPick(null); };
+  const undoRemove = () => { if (undo) { updatePlaces(() => undo.prev); setUndo(null); } };
   const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const [offline, setOffline] = useState(false);
@@ -374,13 +380,27 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               <>
                 <View style={s.row}>
                   {(['home', 'work'] as const).map((slot) => (
-                    <Pressable key={slot} onPress={() => slotTap(slot)} onLongPress={() => startSaving(slot)} accessibilityRole="button" accessibilityLabel={places[slot] ? `${slotName(slot)}, tap to go there, hold to change` : `${slotName(slot)} is not set, tap to set it`} style={[s.chip, saving === slot && { borderColor: c.iceDeep }]}>
+                    <Pressable key={slot} onPress={() => slotTap(slot)} onLongPress={() => (places[slot] ? setPick(slot) : startSaving(slot))} accessibilityRole="button" accessibilityLabel={places[slot] ? `${slotName(slot)}, tap to go there, hold for change or remove` : `${slotName(slot)} is not set, tap to set it`} style={[s.chip, saving === slot && { borderColor: c.iceDeep }]}>
                       <Text style={s.chipText}>{slotName(slot)}{places[slot] ? '' : ' (set)'}</Text>
                     </Pressable>
                   ))}
                 </View>
-                {places.recent.slice(0, 5).map((r) => (
-                  <Pressable key={`${r.lat},${r.lon}`} style={s.result} onPress={() => chooseDest(toPlace(r))} accessibilityRole="button" accessibilityLabel={`Recent place, ${r.label}`}>
+                {!!pick && (
+                  <View style={s.row}>
+                    <Text style={[s.sub, { alignSelf: 'center' }]} numberOfLines={1}>{refLabel(places, pick) ?? ''}</Text>
+                    <Pressable onPress={() => removeSaved(pick)} accessibilityRole="button" accessibilityLabel={`Remove ${refLabel(places, pick) ?? 'this place'}`} style={s.chip}><Text style={s.chipText}>Remove</Text></Pressable>
+                    {(pick === 'home' || pick === 'work') && <Pressable onPress={() => { const k = pick; setPick(null); startSaving(k); }} accessibilityRole="button" accessibilityLabel={`Change ${slotName(pick)}`} style={s.chip}><Text style={s.chipText}>Change</Text></Pressable>}
+                    <Pressable onPress={() => setPick(null)} accessibilityRole="button" accessibilityLabel="Cancel" style={s.chip}><Text style={s.chipText}>Cancel</Text></Pressable>
+                  </View>
+                )}
+                {!!undo && (
+                  <View style={s.row}>
+                    <Text style={[s.sub, { alignSelf: 'center' }]} numberOfLines={1} accessibilityLiveRegion="polite">Removed {undo.label}</Text>
+                    <Pressable onPress={undoRemove} accessibilityRole="button" accessibilityLabel={`Undo, put back ${undo.label}`} style={s.chip}><Text style={s.chipText}>Undo</Text></Pressable>
+                  </View>
+                )}
+                {places.recent.slice(0, 5).map((r, i) => (
+                  <Pressable key={`${r.lat},${r.lon}`} style={s.result} onPress={() => { setPick(null); chooseDest(toPlace(r)); }} onLongPress={() => setPick({ recent: i })} accessibilityRole="button" accessibilityLabel={`Recent place, ${r.label}, tap to go there, hold to remove`}>
                     <Text style={s.resultTitle}>{r.label}</Text>
                   </Pressable>
                 ))}

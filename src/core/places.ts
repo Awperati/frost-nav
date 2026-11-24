@@ -46,3 +46,14 @@ export function setSlot(s: PlacesState, slot: 'home' | 'work', p: { lat: number;
 }
 export const clearPlaces = (): PlacesState => emptyPlaces();
 export const toPlace = (s: Saved) => ({ lat: s.lat, lon: s.lon, label: s.label });
+
+/** What a long-press picked: Home, Work, or one entry of the recent list. */
+export type PlaceRef = 'home' | 'work' | { recent: number };
+export const refLabel = (s: PlacesState, r: PlaceRef): string | null => (r === 'home' || r === 'work' ? s[r]?.label ?? null : s.recent[r.recent]?.label ?? null);
+/** Takes one saved place out (Home and Work become unset, a recent entry is dropped); nothing else moves. */
+export function removePlace(s: PlacesState, r: PlaceRef): PlacesState {
+  if (r === 'home' || r === 'work') return s[r] ? { ...s, [r]: null } : s;
+  return r.recent >= 0 && r.recent < s.recent.length ? { ...s, recent: s.recent.filter((_, i) => i !== r.recent) } : s;
+}
+/** How long the Undo stays offered after a remove (ms). */
+export const UNDO_MS = 6000;
