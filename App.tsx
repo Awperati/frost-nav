@@ -20,6 +20,7 @@ import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
 import { followPadding, smoothHeading, usableHeading } from './src/core/camera';
+import { formatTrip } from './src/core/arrival';
 import { GPS_UPDATES, arrowHeading, remainingLine } from './src/core/puck';
 import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
@@ -143,11 +144,16 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     const t = tracker.current;
     if (!pos || !route || !t) return;
-    const p = t.update(pos, Date.now());
+    const p = t.update(pos, Date.now(), speed.current);
     setProg(p);
     if (p.state === 'arrived') {
-      say('You have arrived.', true);
-      tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg('You have arrived');
+      say('You have arrived', true); // spoken once (the tracker reports arrival once), and not at all when Voice is off
+      const label = dest?.label ?? route.target?.label ?? 'Your destination';
+      const trip = formatTrip(tripStart.current ? (Date.now() - tripStart.current) / 1000 : route.timeS);
+      if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
+      tripStart.current = null;
+      tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
+      setArrivedCard({ label, trip });
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
@@ -166,6 +172,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     }
   }, [pos]);
 
+  // Arrival: a card with the place and trip time; it closes by itself after 8 s or on Done.
+  const tripStart = useRef<number | null>(null);
+  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string } | null>(null);
+  useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), 8000); return () => clearTimeout(t); }, [arrivedCard]);
+  useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
@@ -175,7 +186,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
-  const endTrip = () => { tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
+  const endTrip = () => { tripStart.current = null; tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); };
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
@@ -229,7 +240,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
           </>
         )}
-        {route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        {arrivedCard ? (
+          <View accessibilityLiveRegion="polite">
+            <Text style={s.instr}>Arrived</Text>
+            <Text style={s.sub}>{arrivedCard.label}</Text>
+            <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
+            <Pressable onPress={() => setArrivedCard(null)} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
+          </View>
+        ) : route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}

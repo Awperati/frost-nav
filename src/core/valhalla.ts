@@ -17,7 +17,7 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
 
 export interface Maneuver { text: string; verbal?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
 /** target = the place that was asked for; the road-snapped route end can sit tens of metres away from it. */
-export interface Route { distanceM: number; timeS: number; shape: [number, number][]; maneuvers: Maneuver[]; target?: { lat: number; lon: number } }
+export interface Route { distanceM: number; timeS: number; shape: [number, number][]; maneuvers: Maneuver[]; target?: { lat: number; lon: number; label?: string } }
 
 /** Valhalla encodes shapes as polyline with 6 decimals; returns [lon, lat] pairs for MapLibre. */
 export function decodePolyline6(str: string): [number, number][] {

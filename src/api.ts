@@ -34,7 +34,7 @@ export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
     await sleep(e.retryAfterS * 1000); res = await go(); // short wait: try once more quietly
   }
   const r = mapRoute(await res.json().catch(() => ({})));
-  r.target = { lat: points[points.length - 1].lat, lon: points[points.length - 1].lon };
+  r.target = { lat: points[points.length - 1].lat, lon: points[points.length - 1].lon, label: points[points.length - 1].label };
   return r;
 }
 

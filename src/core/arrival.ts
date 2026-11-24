@@ -1,0 +1,69 @@
+// When have you arrived? Pure and testable. Fed once per GPS fix by RouteTracker.
+export interface ArrivalOpts {
+  /** metres: you are this close to the end of the route (along the snapped route) */
+  arriveM: number;
+  /** metres: you stopped this close to the destination (straight line) after passing the final approach */
+  stopNearM: number;
+  /** metres of route still ahead that still counts as "passed the last turn" */
+  finalApproachM: number;
+  /** below this speed (m/s) you count as stopped */
+  stopSpeedMs: number;
+  /** how long you must be stopped (ms) */
+  stopHoldMs: number;
+  /** how many fixes in a row must agree for the plain "close enough" rule (GPS jitter) */
+  confirmFixes: number;
+}
+export const ARRIVAL_DEFAULTS: Record<'drive' | 'walk' | 'run', ArrivalOpts> = {
+  drive: { arriveM: 30, stopNearM: 60, finalApproachM: 40, stopSpeedMs: 1, stopHoldMs: 3000, confirmFixes: 2 },
+  walk: { arriveM: 15, stopNearM: 30, finalApproachM: 20, stopSpeedMs: 0.5, stopHoldMs: 3000, confirmFixes: 2 },
+  run: { arriveM: 15, stopNearM: 30, finalApproachM: 20, stopSpeedMs: 0.5, stopHoldMs: 3000, confirmFixes: 2 },
+};
+
+export interface ArrivalInput {
+  /** metres of route left, measured along the snapped route */
+  remainingM: number;
+  /** metres along the route so far, and its total length */
+  alongM: number; totalM: number;
+  /** straight-line metres to the place you asked for */
+  endDistM: number;
+  /** m/s, if known */
+  speedMs?: number | null;
+  /** time of this fix in ms, if known */
+  nowMs?: number;
+}
+
+export class ArrivalDetector {
+  private close = 0; private stoppedSince: number | null = null; private done = false;
+  constructor(private o: ArrivalOpts) {}
+  get arrived() { return this.done; }
+
+  /** true once, when you have arrived; it stays true (and never "re-arrives") afterwards. */
+  step(i: ArrivalInput): boolean {
+    if (this.done) return true;
+    const farEnough = i.totalM <= 0 || i.alongM >= i.totalM * 0.5; // a loop that ends where it began must not arrive at the start
+
+    // 1. Close enough: the route is nearly done (arriveM along the route) and the place is near, or you are within arriveM of the place
+    //    on the last part of the route. Needs several fixes in a row so one jumpy fix cannot do it.
+    const byRoute = i.remainingM <= this.o.arriveM && i.endDistM <= this.o.arriveM * 2;
+    const byDistance = i.endDistM <= this.o.arriveM && i.remainingM <= Math.max(this.o.arriveM * 5, 150);
+    this.close = farEnough && (byRoute || byDistance) ? this.close + 1 : 0;
+    if (this.close >= this.o.confirmFixes) return (this.done = true);
+
+    // 2. Passed the last turn and stopped near the place (parked just past it, or on the other side of the street).
+    const passed = i.remainingM <= this.o.finalApproachM && i.endDistM <= this.o.stopNearM;
+    const stopped = i.speedMs != null && i.speedMs < this.o.stopSpeedMs;
+    if (farEnough && passed && stopped && i.nowMs !== undefined) {
+      this.stoppedSince ??= i.nowMs;
+      if (i.nowMs - this.stoppedSince >= this.o.stopHoldMs) return (this.done = true);
+    } else this.stoppedSince = null;
+    return false;
+  }
+}
+
+/** "less than a minute", "12 min", "1 h 05 min". */
+export function formatTrip(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (seconds < 60) return 'less than a minute';
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}

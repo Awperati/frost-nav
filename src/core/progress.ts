@@ -1,3 +1,4 @@
+import { ARRIVAL_DEFAULTS, ArrivalDetector, type ArrivalOpts } from './arrival';
 // Where are we on the route? Snap the GPS fix to the line, find the next turn, spot off-route and arrival.
 import type { Place } from './intents';
 import type { Maneuver, Route } from './valhalla';
@@ -56,18 +57,21 @@ export interface Progress {
 }
 
 /** offRouteSec: how long you must stay away from the route before it counts (GPS jitter and short detours do not reroute). */
-export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number; offRouteSec?: number }
-export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30, offRouteSec: 6 }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10 } } as const;
+export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number; offRouteSec?: number; arrival?: ArrivalOpts }
+export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30, offRouteSec: 6, arrival: ARRIVAL_DEFAULTS.drive }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.walk }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10, arrival: ARRIVAL_DEFAULTS.run } } as const;
 
 export class RouteTracker {
   route: Route; cum: number[]; opts: TrackerOpts;
-  private index = 0; private offCount = 0; private offSince: number | null = null; private arrived = false;
-  constructor(route: Route, opts: TrackerOpts) { this.route = route; this.cum = cumulative(route.shape); this.opts = opts; }
+  private index = 0; private offCount = 0; private offSince: number | null = null; private arrival: ArrivalDetector;
+  constructor(route: Route, opts: TrackerOpts) {
+    this.route = route; this.cum = cumulative(route.shape); this.opts = opts;
+    this.arrival = new ArrivalDetector(opts.arrival ?? { arriveM: opts.arriveM, stopNearM: opts.arriveM * 2, finalApproachM: opts.arriveM * 1.3, stopSpeedMs: 1, stopHoldMs: 3000, confirmFixes: 2 });
+  }
 
   get totalM() { return this.cum[this.cum.length - 1] ?? 0; }
 
   /** nowMs is the time of this GPS fix; when given, being off route must also last offRouteSec. */
-  update(p: Place, nowMs?: number): Progress {
+  update(p: Place, nowMs?: number, speedMs?: number | null): Progress {
     const s = snap(this.route.shape, this.cum, p, Math.max(0, this.index - 2));
     const remainingM = Math.max(0, this.totalM - s.alongM);
     const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
@@ -80,9 +84,9 @@ export class RouteTracker {
     else { this.offCount++; if (this.offSince === null && nowMs !== undefined) this.offSince = nowMs; }
     const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * 1000);
 
-    // Arrival: close to the end AND (nearly) all of the route done, so a loop that starts where it ends does not "arrive" at once.
-    if (!this.arrived && endDist <= this.opts.arriveM && remainingM <= this.opts.arriveM + 20) this.arrived = true;
-    const state = this.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes && longEnough ? 'off' : 'on';
+    // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
+    this.arrival.step({ remainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs });
+    const state = this.arrival.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes && longEnough ? 'off' : 'on';
     return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, snapped: { lat: s.lat, lon: s.lon } };
   }
 }

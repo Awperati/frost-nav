@@ -53,7 +53,7 @@ describe('tracker', () => {
     expect(t.update(at(320, 40)).state).toBe('off');
     expect(mk().update(at(300, 40)).state).toBe('on');
   });
-  it('arrives near the end', () => { const t = mk(); t.update(at(900)); expect(t.update(at(985)).state).toBe('arrived'); });
+  it('arrives near the end (two fixes in a row)', () => { const t = mk(); t.update(at(900)); expect(t.update(at(985)).state).toBe('on'); expect(t.update(at(986)).state).toBe('arrived'); });
   it('does not arrive at the start of a loop that ends where it began', () => {
     const loop: Route = { ...route, shape: [...shape, ...shape.slice().reverse()], maneuvers: [] };
     const t = new RouteTracker(loop, TRACKER_DEFAULTS.run);
@@ -62,7 +62,7 @@ describe('tracker', () => {
   it('arrives at the end of a loop', () => {
     const loop: Route = { ...route, shape: [...shape, ...shape.slice().reverse()], maneuvers: [] };
     const t = new RouteTracker(loop, TRACKER_DEFAULTS.run);
-    t.update(at(1000)); t.update(at(500));
+    t.update(at(1000)); t.update(at(500)); t.update(start);
     expect(t.update(start).state).toBe('arrived');
   });
   it('arrives at the asked-for place even when the road end is 80 m short of it', () => {
@@ -70,9 +70,10 @@ describe('tracker', () => {
     const t = new RouteTracker({ ...route, target }, TRACKER_DEFAULTS.drive);
     t.update(at(900));
     expect(t.update(at(1000)).state).not.toBe('arrived');
+    t.update(target);
     expect(t.update(target).state).toBe('arrived');
   });
-  it('stays arrived', () => { const t = mk(); t.update(at(990)); expect(t.update(at(2000)).state).toBe('arrived'); });
+  it('stays arrived', () => { const t = mk(); t.update(at(990)); t.update(at(991)); expect(t.update(at(2000)).state).toBe('arrived'); });
 });
 
 describe('speed limits and polyline', () => {
