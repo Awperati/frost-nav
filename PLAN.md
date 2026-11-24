@@ -121,3 +121,8 @@ so the arrow, mock-GPS drive, arrival and flight-mode checks can run on the emul
 
 ## Search near you (geocoder)
 With a position, the 200 most important text matches are read as before, then matches inside 10 km and 100 km of you are added (stops once 40 are found), and the same ranking runs (exact name first, good matches nearest first). Skipped when fewer than 200 matches exist, since nothing was cut off. It is a plain lat/lon filter on the places table, so geocode.db is unchanged. An R*Tree was built first (+350 MB) and was slower: its IN-subquery was rebuilt on every search (Pi warm worst 2.4 s against 0.1-0.4 s before).
+
+### Order of results with a position (rules, 24 Nov 2026)
+1. Matches that read as well as the best one (exact address, exact name) come first, nearest first. Weaker matches follow, also nearest first.
+2. Exception, only when a house number was typed: if every exact address is more than 50 km away, the street itself near you (the road, not shops on it) comes first, one row per town. "49 Bridge Road" from Mackay: the data has the road in South Mackay but no number 49 there (OSM has 221 numbered addresses around Mackay), so Bridge Road, South Mackay is first, then the 49s in other states by distance.
+3. A town word in the query that matches nothing as a whole puts that town first, and the rest of the words are ranked nearest to it.

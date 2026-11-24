@@ -7,7 +7,7 @@ export interface Doc {
   name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
   lat: number; lon: number; imp: number; kind: string;
 }
-export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number }
+export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number; streetOnly?: boolean }
 
 export function openDb(path: string, readOnly = false): DatabaseSync {
   const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
@@ -79,6 +79,8 @@ export const GOOD_MARGIN = 0.5;
 /** With a position, text matches inside these radii (km) are added to the candidates, smallest ring first, until NEAR_ENOUGH are found. Plain lat/lon filter on the places table: an R*Tree was tried and was slower and 350 MB bigger. */
 export const RADII_KM = [10, 100];
 export const NEAR_ENOUGH = 40;
+/** With a house number typed, exact addresses farther than this give way to the same street near you. */
+export const STREET_NEAR_KM = 50;
 
 const TOWN_KINDS = new Set(['place:city', 'place:town', 'place:suburb', 'place:village', 'place:hamlet', 'place:locality', 'place:neighbourhood', 'place:borough']);
 
@@ -135,16 +137,29 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     try { rows = stmt.all(m) as any[]; } catch { rows = []; }
     if (rows.length) { used = m; break; }
   }
-  if (near && used && rows.length >= CANDIDATES) { // fewer than CANDIDATES matches means nothing was cut off
-    // the 200 most important matches can all be far away ("coles" from Bondi): add the matches near you too, growing the radius
+  const have = new Set(rows.map((r) => r.id));
+  /** Text matches inside the growing radii around you (10 km, then 100 km; stops once NEAR_ENOUGH are found), not already in rows. */
+  const nearRows = (match: string): any[] => {
+    if (!near) return [];
     const geoStmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? AND p.lat >= ? AND p.lat <= ? AND p.lon >= ? AND p.lon <= ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
-    const have = new Set(rows.map((r) => r.id));
+    const got: any[] = [];
     for (const r of RADII_KM) {
       const dLat = r / 111, dLon = r / (111 * Math.max(0.05, Math.cos(rad(near.lat))));
       let more: any[] = [];
-      try { more = geoStmt.all(used, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]; } catch { more = []; }
-      for (const m of more) if (!have.has(m.id)) { have.add(m.id); rows.push(m); }
+      try { more = geoStmt.all(match, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]; } catch { more = []; }
+      for (const m of more) if (!have.has(m.id)) { have.add(m.id); got.push(m); }
       if (more.length >= NEAR_ENOUGH) break;
+    }
+    return got;
+  };
+  // the most important matches can all be far away ("coles" from Bondi): add the matches near you too. Fewer than CANDIDATES means nothing was cut off.
+  if (near && used && rows.length >= CANDIDATES) rows.push(...nearRows(used));
+  // a house number was typed: the street itself near you is a fallback when the exact address is only found far away (no "49 Bridge Road" in Mackay, but Bridge Road is)
+  const streetIds = new Set<number>();
+  if (near && noNum.length && noNum.length < toks.length) {
+    const streetText = noNum.join(' ');
+    for (const r of nearRows(buildMatch(noNum))) {
+      if (r.hn === "" && tokens(r.street).join(" ").includes(streetText) && (!r.name || tokens(r.name).join(" ") === tokens(r.street).join(" "))) { rows.push(r); streetIds.add(r.id); }
     }
   }
   const lq = toks.join(' ');
@@ -158,14 +173,18 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
     const distKm = near ? km(near.lat, near.lon, r.lat, r.lon) : undefined;
     const score = Math.log10(1 + r.imp * 1000) + quality; // importance prior, 0..~3, plus text quality
-    return { ...r, score, quality, distKm };
+    return { ...r, score, quality: streetIds.has(r.id) ? 1 : quality, distKm, streetOnly: streetIds.has(r.id) };
   });
   if (near) {
     // With a position: among the matches that read as well as the best one, nearest first (an exact-name match far away stays in the
-    // good group, just later); the weaker matches follow by score.
+    // good group, just later); the weaker matches follow, also nearest first. One exception: if a house number was typed and every exact
+    // address is more than STREET_NEAR_KM away, the same street near you (no such number there) comes first.
     const best = hits.reduce((m, h) => Math.max(m, h.quality), 0);
-    const good = (h: Hit) => h.quality >= best - GOOD_MARGIN;
-    hits.sort((a, b) => (good(a) === good(b) ? (good(a) ? a.distKm! - b.distKm! : b.score - a.score) : good(a) ? -1 : 1));
+    const good = (h: Hit) => !h.streetOnly && h.quality >= best - GOOD_MARGIN;
+    const exactNear = hits.some((h) => good(h) && h.distKm! <= STREET_NEAR_KM);
+    const streetFirst = (h: Hit) => !!h.streetOnly && h.distKm! <= STREET_NEAR_KM && !exactNear;
+    const tier = (h: Hit) => (streetFirst(h) ? 0 : good(h) ? 1 : 2);
+    hits.sort((a, b) => tier(a) - tier(b) || a.distKm! - b.distKm!);
   } else {
     hits.sort((a, b) => b.score - a.score);
   }

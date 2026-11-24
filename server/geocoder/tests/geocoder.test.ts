@@ -174,3 +174,38 @@ describe('a town word in the query', () => {
     expect(search(db, '999 george street')[0].street).toBe('George Street');
   });
 });
+
+describe('a house number typed, the street is near you (49 bridge road from Mackay)', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const mackayPos = { lat: -21.14, lon: 149.19 };
+  const far = [
+    d_({ hn: '49', street: 'Bridge Road', city: 'Hornsby', state: 'New South Wales', imp: 0.0003, lat: -33.70, lon: 151.10 }),
+    d_({ hn: '49', street: 'Bridge Road', locality: 'Richmond', city: 'Melbourne', state: 'Victoria', imp: 0.0003, lat: -37.82, lon: 144.99 }),
+    d_({ hn: '49', street: 'Henley Bridge Road', city: 'Melbourne', state: 'Victoria', imp: 0.0001, lat: -37.7, lon: 145.3 }),
+    d_({ hn: '49', street: 'Bakers Road', locality: 'Russells Bridge', city: 'Geelong', state: 'Victoria', imp: 0.0001, lat: -38.1, lon: 144.4 }),
+  ];
+  const roadMackay = d_({ name: 'Bridge Road', street: 'Bridge Road', locality: 'South Mackay', city: 'Mackay', state: 'Queensland', postcode: '4740', imp: 0.00005, kind: 'highway:residential', lat: -21.162, lon: 149.183 });
+  const roadMackay2 = d_({ name: 'Bridge Road', street: 'Bridge Road', locality: 'East Mackay', city: 'Mackay', state: 'Queensland', imp: 0.00005, kind: 'highway:residential', lat: -21.164, lon: 149.193 });
+  const shop = d_({ name: 'Nicks Super IGA', street: 'Bridge Road', locality: 'West Mackay', city: 'Mackay', state: 'Queensland', imp: 0.001, lat: -21.15, lon: 149.17 });
+  it('no 49 in Mackay: Bridge Road in South Mackay comes first, one row for the street, then the exact 49s in distance order', () => {
+    const r = search(mk([...far, roadMackay, roadMackay2, shop]), '49 bridge road', mackayPos, 10);
+    expect(r[0].name).toBe('Bridge Road'); expect(r[0].city).toBe('Mackay'); expect(r[0].locality).toBe('South Mackay');
+    expect(r.filter((h) => h.city === 'Mackay' && h.name === 'Bridge Road')).toHaveLength(1); // the street, once
+    expect(r.some((h) => h.name === 'Nicks Super IGA')).toBe(false); // a shop on the street is not the street
+    const exact = r.filter((h) => h.hn === '49' && h.street === 'Bridge Road').map((h) => h.distKm!);
+    expect(exact).toEqual([...exact].sort((a, b) => a - b));
+  });
+  it('a real 49 Bridge Road in Mackay wins over the street', () => {
+    const r = search(mk([...far, roadMackay, d_({ hn: '49', street: 'Bridge Road', locality: 'South Mackay', city: 'Mackay', state: 'Queensland', imp: 0.0001, lat: -21.161, lon: 149.185 })]), '49 bridge road', mackayPos, 10);
+    expect(r[0].hn).toBe('49'); expect(r[0].city).toBe('Mackay');
+  });
+  it('from Sydney the exact 49 Bridge Road near Sydney wins (the street fallback only applies when no exact address is near)', () => {
+    const r = search(mk([...far, roadMackay]), '49 bridge road', { lat: -33.8, lon: 151.1 }, 10);
+    expect(r[0].hn).toBe('49'); expect(r[0].city).toBe('Hornsby');
+  });
+  it('weaker matches are in distance order too, never a farther one first', () => {
+    const r = search(mk([...far, roadMackay]), '49 bridge road', mackayPos, 10);
+    const weak = r.filter((h) => !(h.hn === '49' && h.street === 'Bridge Road') && !h.streetOnly).map((h) => h.distKm!);
+    expect(weak).toEqual([...weak].sort((a, b) => a - b));
+  });
+});
