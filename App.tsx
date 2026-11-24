@@ -271,8 +271,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const mapRef = useRef<MapRef>(null);
   const [topH, setTopH] = useState(0); // height of the top panel (route text, search): house numbers are not drawn under it
-  const [kbd, setKbd] = useState(false); // the on-screen keyboard is up: sideways there is no room for the buttons as well
-  useEffect(() => { const a = Keyboard.addListener('keyboardDidShow', () => setKbd(true)), b = Keyboard.addListener('keyboardDidHide', () => setKbd(false)); return () => { a.remove(); b.remove(); }; }, []);
+  const [kbdH, setKbdH] = useState(0), kbd = kbdH > 0; // the on-screen keyboard is up: sideways there is no room for the buttons as well
+  useEffect(() => { const a = Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height)))), b = Keyboard.addListener('keyboardDidHide', () => setKbdH(0)); return () => { a.remove(); b.remove(); }; }, []);
   const [bottomH, setBottomH] = useState(110); // height of the bottom panel plus its margin: the speed sign and the menu sit above it, however big the text is
   const [voiceMuted, setVoiceMuted] = useState(false);
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
@@ -351,7 +351,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 24 - (kbd || results.length > 0 ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 24 - (kbd ? kbdH : results.length > 0 ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && (
           <>
