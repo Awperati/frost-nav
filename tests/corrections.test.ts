@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CORRECTION_TAG, DIRECTIONS, MAX_CORRECTIONS, MAX_MOVE_M, addressKey, applyCorrection, canMove, distanceM, emptyCorrections, keyOf, moveLabel, nudge, parseCorrections, resetCorrection, serializeCorrections, setCorrection } from '../src/core/corrections';
+import { makeTrip, parseTrip, serializeTrip } from '../src/core/trip';
 import { mapPhoton } from '../src/core/geocode';
 import { buildRouteRequest } from '../src/core/valhalla';
 import { destinationMarker } from '../src/core/marker';
@@ -78,6 +79,25 @@ describe('routing to a corrected address', () => {
   it('the pin keeps its house number and sits at the route end, which now is in front of the corrected point', () => {
     const end: [number, number] = [house.lon, house.lat + 0.0003];
     expect(destinationMarker([[149.18, -21.14], end], fixed)).toEqual({ lat: end[1], lon: end[0], text: '49' });
+  });
+});
+
+describe('a trip resumed after the app was killed', () => {
+  const s1 = setCorrection(emptyCorrections(), addr, house.lat, house.lon, T);
+  const fixed = applyCorrection(addr, s1);
+  it('keeps where the address data had the point, so the pin can still be corrected', () => {
+    const back = parseTrip(serializeTrip(makeTrip('drive', fixed, 1000)), 2000)!.dest;
+    expect(back).toMatchObject({ corrected: true, street: 'Bridge Road' }); expect(back.lat).toBeCloseTo(house.lat, 6); expect(back.orig!.lon).toBeCloseTo(addr.lon, 6); // saved to about 10 cm
+    expect(keyOf(back)).toBe(keyOf(addr));
+  });
+  it('a nudge after the resume replaces the correction instead of adding a second one', () => {
+    const back = parseTrip(serializeTrip(makeTrip('drive', fixed, 1000)), 2000)!.dest;
+    const n = nudge(back.lat, back.lon, 10, 0), s2 = setCorrection(s1, back, n.lat, n.lon, T + 5);
+    expect(s2.items).toHaveLength(1); expect(s2.items[0].origLat).toBeCloseTo(addr.lat, 6); expect(s2.items[0].lon).toBeCloseTo(n.lon, 8);
+  });
+  it('a plain trip has no extra fields, and a broken orig is refused', () => {
+    expect(makeTrip('drive', addr, 1).dest).toEqual({ lat: Math.round(addr.lat * 1e6) / 1e6, lon: Math.round(addr.lon * 1e6) / 1e6, label: '49 Bridge Road', street: 'Bridge Road' });
+    const t = makeTrip('drive', fixed, 1); expect(parseTrip(JSON.stringify({ ...t, dest: { ...t.dest, orig: { lat: 'x', lon: 1 } } }), 2)).toBeNull();
   });
 });
 
