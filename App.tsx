@@ -28,7 +28,7 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
+import { LANDSCAPE_CREDIT_H, cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip, movedOff } from './src/core/arrival';
@@ -352,7 +352,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 24 - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 24 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && !(land && arrivedCard) && ( // (sideways the arrival card has the column to itself)
           <>
@@ -440,7 +440,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ? { bottom: 12, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ? { bottom: 12 + LANDSCAPE_CREDIT_H, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating && !!dest?.street && (
           <View style={{ gap: space.choiceGap }}>
@@ -493,8 +493,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           </>
         )}
         </ScrollView>
-        <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>
+        {!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
       </View>
+      {land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 12, width: colW }]} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
     </View>
   );
 }

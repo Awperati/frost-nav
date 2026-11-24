@@ -27,6 +27,8 @@ export function followPadding(screenH: number, screenW?: number): { top: number;
 export const isLandscape = (w: number, h: number) => w > h;
 /** Sideways, the route text and the buttons stack in one column this wide on the left. */
 export const landscapeColumn = (w: number) => Math.round(Math.min(w * 0.46, 420));
+/** Sideways the data credit has its own line at the bottom of the column (always shown, whatever else is on screen); this much room is kept for it. */
+export const LANDSCAPE_CREDIT_H = 52;
 /** The free map starts this far from the left edge when sideways (the column and its margins). */
 export const landscapeLeft = (w: number) => landscapeColumn(w) + 40;
 

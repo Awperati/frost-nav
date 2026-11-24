@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide, PIN_TAG_PX } from '../src/core/camera';
+import { LANDSCAPE_CREDIT_H, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide, PIN_TAG_PX } from '../src/core/camera';
 import { inFreeArea, metresPerPixel, toPixels } from '../src/core/houseLabels';
 import { destination } from '../src/core/loop';
 
@@ -33,7 +33,7 @@ describe('turned sideways', () => {
     void metresPerPixel;
   });
   it('is wired: the column, the camera padding, the numbers, the sign and the fit all know the layout', () => {
-    for (const s of ['const land = isLandscape(width, height)', 'padding={followPadding(height, width)}', 'leftPx={mapLeft}', 'speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft)', 'land ? { top: 28, width: colW', 'land ? { bottom: 12, width: colW']) expect(app).toContain(s);
+    for (const s of ['const land = isLandscape(width, height)', 'padding={followPadding(height, width)}', 'leftPx={mapLeft}', 'speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft)', 'land ? { top: 28, width: colW', 'land ? { bottom: 12 + LANDSCAPE_CREDIT_H, width: colW']) expect(app).toContain(s);
     expect(app).toContain("{ right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }"); // portrait top panel: as before
     expect(app).not.toMatch(/top: \{ position: 'absolute', top: 48, left: space\.pad, right/);
   });
@@ -45,7 +45,7 @@ describe('sideways with the keyboard', () => {
     expect(app).toContain("Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height))))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbdH(0))");
     expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }, land ?");
     expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
-    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 24 - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH))'); // results get the whole column
+    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 24 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH))'); // results get the whole column
   });
 });
 
@@ -54,3 +54,14 @@ describe('sideways menu', () => {
 });
 
 describe('sideways arrival card', () => it('has the column to itself: no search box or recent list above it, no buttons below', () => { expect(app).toContain('{!navigating && !(land && arrivedCard) && ('); expect(app).toContain('results.length > 0 || !!arrivedCard'); }));
+
+describe('the data credit is on screen whenever the map is', () => {
+  it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard) && { display: 'none' }"); });
+  it('sideways: on its own line outside the bottom panel (which steps aside for the keyboard, results and the arrival card), so it is never hidden with it', () => {
+    const i = app.indexOf("{land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 12, width: colW }]}");
+    expect(i).toBeGreaterThan(app.indexOf("<View style={[s.bottom, land && (kbd")); expect(i).toBeGreaterThan(app.lastIndexOf('</ScrollView>'));
+    expect(app).toContain('land ? { bottom: 12 + LANDSCAPE_CREDIT_H, width: colW'); expect(app).toContain('height - 24 - LANDSCAPE_CREDIT_H - (kbd ?');
+    expect(LANDSCAPE_CREDIT_H).toBeGreaterThanOrEqual(48);
+  });
+  it('the panels never reach down over it: top panel ends above the credit and the buttons sit above it', () => { const h = 411; expect(28 + (h - 24 - LANDSCAPE_CREDIT_H)).toBeLessThanOrEqual(h - 12 - 36 + 12); });
+});
