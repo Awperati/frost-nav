@@ -44,7 +44,23 @@ export class Builder {
         SELECT id, trim(name || ' ' || hn || ' ' || street || ' ' || locality || ' ' || city || ' ' || postcode || ' ' || CASE WHEN street = '' THEN state ELSE '' END) FROM places;
       INSERT INTO fts(fts) VALUES ('optimize');
     `);
+    addGeoIndex(db);
   }
+}
+
+/** Spatial index: an R*Tree over every place (id = places.id), so "text matches within N km of you" is cheap. Safe to run again. */
+export function addGeoIndex(db: DatabaseSync) {
+  db.exec(`
+    DROP TABLE IF EXISTS geo;
+    CREATE VIRTUAL TABLE geo USING rtree(id, minLat, maxLat, minLon, maxLon);
+    INSERT INTO geo SELECT id, lat, lat, lon, lon FROM places;
+  `);
+}
+const hasGeoCache = new WeakMap<DatabaseSync, boolean>();
+function hasGeo(db: DatabaseSync): boolean {
+  let v = hasGeoCache.get(db);
+  if (v === undefined) { v = !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'geo'").get(); hasGeoCache.set(db, v); }
+  return v;
 }
 
 /** Street-type abbreviations people type. Only expanded after the first word, so "St Kilda" stays "St Kilda". */
@@ -75,6 +91,9 @@ export interface Near { lat: number; lon: number }
 export const CANDIDATES = 200;
 /** A match counts as "good" when its text quality is within this of the best match; good matches are then ordered nearest-first. */
 export const GOOD_MARGIN = 0.5;
+/** With a position, text matches inside these radii (km) are added to the candidates, smallest ring first, until NEAR_ENOUGH are found. */
+export const RADII_KM = [5, 25, 100];
+export const NEAR_ENOUGH = 40;
 
 export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
   const toks = tokens(q);
@@ -91,9 +110,22 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
 
   const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
   let rows: any[] = [];
+  let used = '';
   for (const m of [...new Set(attempts)]) {
     try { rows = stmt.all(m) as any[]; } catch { rows = []; }
-    if (rows.length) break;
+    if (rows.length) { used = m; break; }
+  }
+  if (near && used && rows.length >= CANDIDATES && hasGeo(db)) { // fewer than CANDIDATES matches means nothing was cut off
+    // the 200 most important matches can all be far away ("coles" from Bondi): add the matches near you too, growing the radius
+    const geoStmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? AND p.id IN (SELECT id FROM geo WHERE minLat >= ? AND maxLat <= ? AND minLon >= ? AND maxLon <= ?) ORDER BY fts.rowid LIMIT ' + CANDIDATES);
+    const have = new Set(rows.map((r) => r.id));
+    for (const r of RADII_KM) {
+      const dLat = r / 111, dLon = r / (111 * Math.max(0.05, Math.cos(rad(near.lat))));
+      let more: any[] = [];
+      try { more = geoStmt.all(used, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]; } catch { more = []; }
+      for (const m of more) if (!have.has(m.id)) { have.add(m.id); rows.push(m); }
+      if (more.length >= NEAR_ENOUGH) break;
+    }
   }
   const lq = toks.join(' ');
   const hits = rows.map((r): Hit => {
