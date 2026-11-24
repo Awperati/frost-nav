@@ -9,7 +9,7 @@ import { c, radius, space } from './src/theme';
 import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
-import { worthSearching, type SearchResult } from './src/core/geocode';
+import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { addRecent, clearPlaces, emptyPlaces, setSlot, toPlace, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
@@ -199,7 +199,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <TextInput style={s.search} placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
             {results.map((r, i) => (
               <Pressable key={i} style={s.result} onPress={() => chooseDest(r.place)}>
-                <Text style={s.resultTitle}>{r.title}</Text>
+                <View style={s.resultRow}>
+                  <Text style={[s.resultTitle, { flex: 1 }]} numberOfLines={1}>{r.title}</Text>
+                  {r.distM !== undefined && <Text style={s.resultDist}>{formatDistance(r.distM)}</Text>}
+                </View>
                 {!!r.subtitle && <Text style={s.resultSub}>{r.subtitle}</Text>}
               </Pressable>
             ))}
@@ -284,6 +287,8 @@ const s = StyleSheet.create({
   top: { position: 'absolute', top: 48, left: space.pad, right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
   search: { backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, marginBottom: 8 },
   result: { paddingVertical: 8, borderTopColor: c.panel, borderTopWidth: 1 },
+  resultRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  resultDist: { color: c.iceDeep, fontSize: 13, fontWeight: '600' },
   resultTitle: { color: c.ice, fontSize: 16, fontWeight: '600' },
   resultSub: { color: c.muted, fontSize: 13 },
   instr: { color: c.ice, fontSize: 20, fontWeight: '700' },

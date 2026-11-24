@@ -1,7 +1,7 @@
 import { config } from './config';
 import { authHeader } from './auth';
 import type { Mode, Place } from './core/intents';
-import { buildSearchUrl, mapPhoton, type SearchResult } from './core/geocode';
+import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './core/geocode';
 import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
 import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
@@ -61,5 +61,5 @@ export async function fetchLimits(route: Route): Promise<SpeedLimit[]> {
 /** Address and place search (Photon behind our login), biased toward where you are. */
 export async function searchPlaces(q: string, near: Place | null): Promise<SearchResult[]> {
   const res = await call(buildSearchUrl(config.search, q, near), { headers: authHeader() }, 8000);
-  return res.ok ? mapPhoton(await res.json().catch(() => ({}))) : [];
+  return res.ok ? rankByDistance(mapPhoton(await res.json().catch(() => ({}))), near) : [];
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { Builder, buildMatch, km, openDb, search, toGeoJson, tokens, type Doc } from '../src/core.ts';
 import { toDoc } from '../src/build.ts';
 
+const d_ = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
 const d = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
 const docs: Doc[] = [
   d({ name: 'Sydney', city: 'Sydney', state: 'New South Wales', imp: 0.9, kind: 'place:city' }),
@@ -72,3 +73,59 @@ describe('dump records', () => {
 });
 
 describe('distance', () => { it('Sydney to Melbourne is about 713 km', () => { const x = km(-33.8688, 151.2093, -37.8136, 144.9631); expect(x).toBeGreaterThan(700); expect(x).toBeLessThan(725); }); });
+
+describe('nearest first', () => {
+  const mk = (list: Doc[]) => { const d = openDb(':memory:'); const b = new Builder(d); for (const x of list) b.add(x); b.finish(); return d; };
+  const home = { lat: -33.89, lon: 151.27 }; // Bondi
+  it('orders good matches nearest first', () => {
+    const d = mk([
+      d_({ name: 'Coles Bondi', imp: 0.001, lat: -33.891, lon: 151.271 }),
+      d_({ name: 'Coles Parramatta', imp: 0.5, lat: -33.815, lon: 151.0 }),
+      d_({ name: 'Coles Newtown', imp: 0.3, lat: -33.897, lon: 151.18 }),
+    ]);
+    expect(search(d, 'coles', home).map((h) => h.name)).toEqual(['Coles Bondi', 'Coles Newtown', 'Coles Parramatta']);
+  });
+  it('without a position the importance order stays', () => {
+    const d = mk([d_({ name: 'Coles Bondi', imp: 0.001 }), d_({ name: 'Coles Parramatta', imp: 0.5, lat: -33.8, lon: 151.0 })]);
+    expect(search(d, 'coles').map((h) => h.name)).toEqual(['Coles Parramatta', 'Coles Bondi']);
+    expect(search(d, 'coles')[0].distKm).toBeUndefined();
+  });
+  it('a near place that the importance order alone would have cut still shows up', () => {
+    const far = Array.from({ length: 150 }, (_, i) => d_({ name: `Coles Far ${i}`, imp: 0.5 - i * 0.001, lat: -37.8 - i * 0.001, lon: 144.9 }));
+    const d = mk([...far, d_({ name: 'Coles Near', imp: 0.00001, lat: -33.8905, lon: 151.2705 })]);
+    // old behaviour: only the first 80 by importance were read, so the near one (least important) was never seen
+    expect(search(d, 'coles', home, 5)[0].name).toBe('Coles Near');
+    expect(search(d, 'coles', home, 5)).toHaveLength(5);
+  });
+  it('an exact-name match far away is still returned', () => {
+    const d = mk([
+      d_({ name: 'Opera House', imp: 0.4, lat: -33.857, lon: 151.215 }),
+      ...Array.from({ length: 3 }, (_, i) => d_({ name: `Opera House Cafe ${i}`, imp: 0.01, lat: -33.89 - i * 0.001, lon: 151.27 })),
+    ]);
+    const names = search(d, 'opera house', home, 6).map((h) => h.name);
+    expect(names).toContain('Opera House');
+  });
+  it('weaker text matches never jump ahead of good ones just by being close', () => {
+    const d = mk([d_({ name: 'Bondi Beach', imp: 0.6, lat: -33.8915, lon: 151.2767 }), d_({ name: 'Pharmacy', street: 'Bondi Beach Road', imp: 0.001, lat: -33.89, lon: 151.27 })]);
+    expect(search(d, 'bondi beach', home)[0].name).toBe('Bondi Beach');
+  });
+  it('the answer carries the distance in metres', () => {
+    const d = mk([d_({ name: 'Coles Bondi', imp: 0.001, lat: -33.891, lon: 151.271 })]);
+    const p = toGeoJson(search(d, 'coles', home)).features[0].properties as any;
+    expect(p.distance_m).toBeGreaterThan(100); expect(p.distance_m).toBeLessThan(200);
+    expect(toGeoJson(search(d, 'coles')).features[0].properties).not.toHaveProperty('distance_m');
+  });
+});
+
+describe('typing a whole name', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  it('exact-name places come before nearer partial matches, nearest exact first', () => {
+    const x = mk([
+      d_({ name: 'Sydney Tower', imp: 0.3, lat: -33.8704, lon: 151.2089 }),
+      d_({ name: 'Sydney', imp: 0.9, lat: -33.8688, lon: 151.2093, kind: 'place:city' }),
+      d_({ name: 'Sydney', city: 'Elsewhere', imp: 0.1, lat: -27.0, lon: 153.0, kind: 'place:suburb' }),
+    ]);
+    const r = search(x, 'sydney', { lat: -33.87, lon: 151.2 }).map((h) => `${h.name}@${h.lat}`);
+    expect(r).toEqual(['Sydney@-33.8688', 'Sydney@-27', 'Sydney Tower@-33.8704']);
+  });
+});

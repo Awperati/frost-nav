@@ -1,7 +1,7 @@
 // Address and place search through Photon (open data, our own server). Pure helpers so they can be tested.
 import type { Place } from './intents';
 
-export interface SearchResult { title: string; subtitle: string; place: Place }
+export interface SearchResult { title: string; subtitle: string; place: Place; /** metres from you, set when we know where you are */ distM?: number; /** the server already put these in nearest-first order (it sends distance_m) */ ranked?: boolean }
 
 export function buildSearchUrl(base: string, q: string, near?: Place | null, limit = 6): string {
   const p = new URLSearchParams({ q: q.trim(), limit: String(limit), lang: 'en' });
@@ -19,7 +19,29 @@ export function mapPhoton(resp: any): SearchResult[] {
     const street = [p.housenumber, p.street].filter(Boolean).join(' ');
     const title = p.name ?? (street || p.city || p.state || 'Place');
     const where = [p.name ? street : '', p.locality ?? p.district, p.city, p.state].filter((x, i, a) => x && a.indexOf(x) === i && x !== title);
-    out.push({ title, subtitle: where.join(', '), place: { lat: c[1], lon: c[0], label: title } });
+    out.push({ title, subtitle: where.join(', '), place: { lat: c[1], lon: c[0], label: title }, ranked: typeof p.distance_m === 'number' });
   }
   return out;
+}
+
+/** Straight-line metres between two places (good enough for a list). */
+export function distanceM(a: Place, b: Place): number {
+  const R = 6371000, rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+/** "850 m", "2.4 km", "23 km". */
+export function formatDistance(m: number): string {
+  if (m < 1000) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  if (m < 10000) return `${(m / 1000).toFixed(1)} km`;
+  return `${Math.round(m / 1000)} km`;
+}
+/** With a GPS fix: add the distance to every row and put the nearest first (unless the server already did, with its exact-name rule).
+ *  Without a fix: leave the order alone and show no distances. */
+export function rankByDistance(results: SearchResult[], near: Place | null): SearchResult[] {
+  if (!near) return results.map((r) => ({ ...r, distM: undefined }));
+  const withD = results.map((r) => ({ ...r, distM: distanceM(near, r.place) }));
+  if (withD.some((r) => r.ranked)) return withD;
+  return withD.map((r, i) => ({ r, i })).sort((a, b) => a.r.distM! - b.r.distM! || a.i - b.i).map((x) => x.r);
 }

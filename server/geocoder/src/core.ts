@@ -7,7 +7,7 @@ export interface Doc {
   name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
   lat: number; lon: number; imp: number; kind: string;
 }
-export interface Hit extends Doc { id: number; score: number }
+export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number }
 
 export function openDb(path: string, readOnly = false): DatabaseSync {
   const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
@@ -71,6 +71,11 @@ export function km(aLat: number, aLon: number, bLat: number, bLon: number): numb
 
 export interface Near { lat: number; lon: number }
 
+/** How many text matches are read before ranking (they come most-important-first). Wider than the answer so a near place is not cut. */
+export const CANDIDATES = 200;
+/** A match counts as "good" when its text quality is within this of the best match; good matches are then ordered nearest-first. */
+export const GOOD_MARGIN = 0.5;
+
 export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
   const toks = tokens(q);
   if (!toks.length) return [];
@@ -84,7 +89,7 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
   const noNum = toks.filter((t) => !/^\d+[a-z]?$/.test(t));
   if (noNum.length && noNum.length < toks.length) attempts.push(buildMatch(noNum));
 
-  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT 80');
+  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
   let rows: any[] = [];
   for (const m of [...new Set(attempts)]) {
     try { rows = stmt.all(m) as any[]; } catch { rows = []; }
@@ -93,15 +98,25 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
   const lq = toks.join(' ');
   const hits = rows.map((r): Hit => {
     const title = `${r.name} ${r.hn} ${r.street}`.toLowerCase();
-    let score = Math.log10(1 + r.imp * 1000); // importance prior, 0..~3
-    if (r.name && toks.every((t) => r.name.toLowerCase().includes(t))) score += 1.5; // the name itself matches
-    if (r.name && r.name.toLowerCase().startsWith(lq)) score += 1; // typed the start of the name
-    if (title.includes(lq)) score += 0.5;
-    if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) score += 2; // the exact address typed
-    if (near) score += 2 / (1 + km(near.lat, near.lon, r.lat, r.lon) / 15); // closer is better, gently
-    return { ...r, score };
+    let quality = 0; // how well the text matches, without the importance prior
+    if (r.name && toks.every((t) => r.name.toLowerCase().includes(t))) quality += 1.5; // the name itself matches
+    if (r.name && r.name.toLowerCase().startsWith(lq)) quality += 1; // typed the start of the name
+    if (r.name && tokens(r.name).join(' ') === lq) quality += 1; // typed the whole name: these come first, nearest of them first
+    if (title.includes(lq)) quality += 0.5;
+    if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
+    const distKm = near ? km(near.lat, near.lon, r.lat, r.lon) : undefined;
+    const score = Math.log10(1 + r.imp * 1000) + quality; // importance prior, 0..~3, plus text quality
+    return { ...r, score, quality, distKm };
   });
-  hits.sort((a, b) => b.score - a.score);
+  if (near) {
+    // With a position: among the matches that read as well as the best one, nearest first (an exact-name match far away stays in the
+    // good group, just later); the weaker matches follow by score.
+    const best = hits.reduce((m, h) => Math.max(m, h.quality), 0);
+    const good = (h: Hit) => h.quality >= best - GOOD_MARGIN;
+    hits.sort((a, b) => (good(a) === good(b) ? (good(a) ? a.distKm! - b.distKm! : b.score - a.score) : good(a) ? -1 : 1));
+  } else {
+    hits.sort((a, b) => b.score - a.score);
+  }
   // drop duplicates (same name in the same place)
   const seen = new Set<string>(), out: Hit[] = [];
   for (const h of hits) {
@@ -122,7 +137,7 @@ export function toGeoJson(hits: Hit[]) {
       properties: {
         ...(h.name ? { name: h.name } : {}), ...(h.hn ? { housenumber: h.hn } : {}), ...(h.street ? { street: h.street } : {}),
         ...(h.locality ? { locality: h.locality } : {}), ...(h.city ? { city: h.city } : {}), ...(h.state ? { state: h.state } : {}),
-        ...(h.postcode ? { postcode: h.postcode } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '',
+        ...(h.postcode ? { postcode: h.postcode } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '', ...(h.distKm !== undefined ? { distance_m: Math.round(h.distKm * 1000) } : {}),
       },
       geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
     })),
