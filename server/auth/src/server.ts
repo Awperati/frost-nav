@@ -2,10 +2,12 @@
 import http from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { Auth, openDb } from './core.ts';
+import { RateLimiter, checkLimits, kindOf } from './limiter.ts';
 
 const DATA = process.env.AUTH_DATA ?? '/data';
 mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const auth = new Auth(openDb(`${DATA}/auth.db`));
+const limiter = new RateLimiter();
 
 const bearer = (req: http.IncomingMessage) => (/^Bearer (.+)$/.exec(String(req.headers.authorization ?? '')) ?? [])[1] ?? '';
 const send = (res: http.ServerResponse, code: number, body?: unknown, h: Record<string, string> = {}) => {
@@ -27,7 +29,13 @@ http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url ?? '/', 'http://x').pathname; // the proxy may append the original query string
     if (req.method === 'GET' && path === '/auth/verify') { // forward_auth target: 2xx lets the request through
-      return auth.verifyToken(bearer(req)) ? send(res, 204) : send(res, 401, { error: 'login required' });
+      const tok = bearer(req);
+      const ok = auth.verifyToken(tok) !== null;
+      // Caddy forwards the original request: its path says which limit applies, and CF-Connecting-IP is the real client.
+      const ip = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown');
+      const wait = checkLimits(limiter, kindOf(String(req.headers['x-forwarded-uri'] ?? '')), ok ? tok : null, ip);
+      if (wait) return send(res, 429, { error: 'slow down', retryAfterS: wait }, { 'retry-after': String(wait) });
+      return ok ? send(res, 204) : send(res, 401, { error: 'login required' });
     }
     if (req.method === 'POST' && path === '/auth/login') {
       const b = await readJson(req);
