@@ -5,11 +5,11 @@
 V=http://valhalla:8002
 up=0
 route() { # name lat1 lon1 lat2 lon2 [costing]
-  s=$(date +%s%N 2>/dev/null || echo 0)
+  s=$(date +%s)
   if wget -q -T 60 -O /dev/null --header='Content-Type: application/json' \
     --post-data="{\"locations\":[{\"lat\":$2,\"lon\":$3},{\"lat\":$4,\"lon\":$5}],\"costing\":\"${6:-auto}\"}" "$V/route"; then r=ok; else r=failed; fi
-  e=$(date +%s%N 2>/dev/null || echo 0)
-  echo "warmup $1: $(( (e - s) / 1000000 )) ms $r"
+  e=$(date +%s)
+  echo "warmup $1: $(( e - s )) s $r"
 }
 warm() {
   t0=$(date +%s)
