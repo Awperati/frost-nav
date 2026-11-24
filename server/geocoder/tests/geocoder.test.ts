@@ -326,3 +326,18 @@ describe('house numbers and units', () => {
   });
   it('withoutUnit leaves normal queries alone', () => { expect(withoutUnit(['12', 'george', 'street'])).toEqual(['12', 'george', 'street']); expect(withoutUnit(['1', '2', '3', 'road'])).toEqual(['1', '2', '3', 'road']); });
 });
+
+describe('a street that exists is never swapped for a near spelling', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const data = [
+    d_({ name: 'Sandy Bay Road', street: 'Sandy Bay Road', locality: 'Sandy Bay', city: 'Hobart', state: 'Tasmania', kind: 'highway:primary', imp: 0.001, lat: -42.90, lon: 147.33 }),
+    d_({ hn: '77', street: 'Bay Road', locality: 'Sandringham', city: 'Melbourne', state: 'Victoria', imp: 0.0001, lat: -37.95, lon: 145.0 }),
+  ];
+  it('from Hobart: Sandy Bay Road near you first', () => expect(search(mk(data), '77 sandy bay road', { lat: -42.88, lon: 147.33 }, 3)[0].street).toBe('Sandy Bay Road'));
+  it('from Perth: the real Sandy Bay Road (far) still beats the near-spelling Bay Road Sandringham', () => expect(search(mk(data), '77 sandy bay road', { lat: -31.95, lon: 115.86 }, 3)[0].street).toBe('Sandy Bay Road'));
+  it('a typo with no such street anywhere still gets the near spelling', () => expect(search(mk(data), '77 sandi bay road', { lat: -42.88, lon: 147.33 }, 3).length).toBeGreaterThan(0));
+  it('typing still works: "sandy bay ro" and "circular qu"', () => {
+    expect(search(mk(data), 'sandy bay ro', { lat: -42.88, lon: 147.33 }, 3)[0].street).toBe('Sandy Bay Road');
+    expect(search(mk([d_({ name: 'Circular Quay', imp: 0.5 })]), 'circular qu', null, 3)[0].name).toBe('Circular Quay');
+  });
+});

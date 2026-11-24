@@ -81,6 +81,12 @@ export function buildMatch(toks: string[], prefixAll = false): string {
   return toks.map((t, i) => `"${t}"${(prefixAll || i === toks.length - 1) && !/^\d+$/.test(t) ? '*' : ''}`).join(' ');
 }
 
+/** buildMatch without the prefix star when the last word is long enough to be finished (4+ letters): much cheaper on common words. */
+export function matchFor(toks: string[]): string {
+  const last = toks[toks.length - 1] ?? '';
+  return last.length >= 4 ? toks.map((t) => `"${t}"`).join(' ') : buildMatch(toks);
+}
+
 const rad = (d: number) => (d * Math.PI) / 180;
 export function km(aLat: number, aLon: number, bLat: number, bLon: number): number {
   const x = rad(bLon - aLon) * Math.cos(rad((aLat + bLat) / 2)), y = rad(bLat - aLat);
@@ -162,29 +168,43 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
 
 function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, limit: number): { hits: Hit[]; full: boolean } {
   // "full" = a match on every word (exact, prefix, or only the house number missing); the typo and drop-a-word fallbacks are not
-  const attempts: string[] = [buildMatch(toks)];
-  const fullSet = new Set(attempts);
-  if (toks.length > 1) { attempts.push(buildMatch(toks, true)); fullSet.add(buildMatch(toks, true)); }
+  // fast = no prefix star on a finished word (the star on "street" costs about 150 ms); slow = the last word may be unfinished
+  const fast = matchFor(toks), slow = buildMatch(toks);
+  const attempts: string[] = [fast];
+  const fullSet = new Set([fast, slow]);
   let possMatch = '';
   // "mcdonalds" is indexed as "mcdonald" + "s" (McDonald's): also try the possessive spelling of words ending in s
   if (toks.some((t) => t.length >= 5 && t.endsWith('s'))) {
     const poss = toks.map((t, i) => { const w = t.length >= 5 && t.endsWith('s') ? `"${t.slice(0, -1)} s"` : `"${t}"`; return w; }).join(' ');
     possMatch = poss;
   }
+  // no such house number: fall back to the street itself (before any typo guess, so a street that exists is never swapped for a near spelling)
+  const noNum = toks.filter((t) => !/^\d+[a-z]?$/.test(t));
+  const hasStreetFallback = noNum.length > 0 && noNum.length < toks.length;
+  if (hasStreetFallback) { attempts.push(matchFor(noNum)); fullSet.add(matchFor(noNum)); } // cheap and common: the number is missing, the street is there
+  attempts.push(slow);
+  if (hasStreetFallback) { attempts.push(buildMatch(noNum)); fullSet.add(buildMatch(noNum)); }
+  // several unfinished words ("circ qua")
+  if (toks.length > 1) { attempts.push(buildMatch(toks, true)); fullSet.add(buildMatch(toks, true)); }
   // cheap typo help: drop the last letter of long words (Circulr -> Circul*), then the last word altogether
   const trimmed = toks.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
   attempts.push(buildMatch(trimmed, true));
   if (toks.length > 2) attempts.push(buildMatch(toks.slice(0, -1), true));
-  // no such house number: fall back to the street itself
-  const noNum = toks.filter((t) => !/^\d+[a-z]?$/.test(t));
-  if (noNum.length && noNum.length < toks.length) { attempts.push(buildMatch(noNum)); fullSet.add(buildMatch(noNum)); }
 
   const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
   let rows: any[] = [];
   let used = '';
   for (const m of [...new Set(attempts)]) {
     try { rows = stmt.all(m) as any[]; } catch { rows = []; }
-    if (rows.length) { used = m; break; }
+    if (rows.length) {
+      used = m;
+      if (m === fast && slow !== fast && rows.length < 10) { // few whole-word matches: the last word may be unfinished, add those too
+        let more: any[] = []; try { more = stmt.all(slow) as any[]; } catch { more = []; }
+        const ids = new Set(rows.map((r) => r.id));
+        for (const r of more) if (!ids.has(r.id)) rows.push(r);
+      }
+      break;
+    }
   }
   // the possessive spelling is searched as well, not only when the plain one finds nothing ("mcdonalds" also matches the road McDonalds Road)
   let possRows: any[] = [];
@@ -228,7 +248,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     && km(near.lat, near.lon, r.lat, r.lon) <= STREET_NEAR_KM);
   if (near && !exactNearby && noNum.length && noNum.length < toks.length) {
     const streetText = noNum.join(' ');
-    for (const r of nearRows(buildMatch(noNum))) {
+    for (const r of nearRows(matchFor(noNum))) {
       if (r.hn === "" && tokens(r.street).join(" ").includes(streetText) && (!r.name || tokens(r.name).join(" ") === tokens(r.street).join(" "))) { rows.push(r); streetIds.add(r.id); }
     }
   }
