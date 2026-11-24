@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map, Marker, type MapRef } from '@maplibre/maplibre-react-native';
 import { destinationMarker } from './src/core/marker';
 import HouseNumbers from './src/HouseNumbers';
@@ -271,6 +271,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const mapRef = useRef<MapRef>(null);
   const [topH, setTopH] = useState(0); // height of the top panel (route text, search): house numbers are not drawn under it
+  const [kbd, setKbd] = useState(false); // the on-screen keyboard is up: sideways there is no room for the buttons as well
+  useEffect(() => { const a = Keyboard.addListener('keyboardDidShow', () => setKbd(true)), b = Keyboard.addListener('keyboardDidHide', () => setKbd(false)); return () => { a.remove(); b.remove(); }; }, []);
   const [bottomH, setBottomH] = useState(110); // height of the bottom panel plus its margin: the speed sign and the menu sit above it, however big the text is
   const [voiceMuted, setVoiceMuted] = useState(false);
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
@@ -353,7 +355,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && (
           <>
-            <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
+            <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" disableFullscreenUI />
             {!!results.length && (
               <ScrollView style={{ maxHeight: Math.round(height * 0.5) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator>
             {results.map((r, i) => (
@@ -404,7 +406,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) || (land && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}
@@ -437,7 +439,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={[s.bottom, land ? { bottom: 12, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, land && kbd && { display: 'none' }, land ? { bottom: 12, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating && !!dest?.street && (
           <View style={{ gap: space.choiceGap }}>

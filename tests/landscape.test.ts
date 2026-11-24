@@ -38,3 +38,12 @@ describe('turned sideways', () => {
     expect(app).not.toMatch(/top: \{ position: 'absolute', top: 48, left: space\.pad, right/);
   });
 });
+
+describe('sideways with the keyboard', () => {
+  it('the keyboard is not the full-screen box, and the buttons step aside while it is up; the idle hint is left out sideways', () => {
+    expect(app).toContain('returnKeyType="search" disableFullscreenUI />');
+    expect(app).toContain("Keyboard.addListener('keyboardDidShow', () => setKbd(true))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbd(false))");
+    expect(app).toContain("<View style={[s.bottom, land && kbd && { display: 'none' }, land ?");
+    expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
+  });
+});
