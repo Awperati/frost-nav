@@ -2,6 +2,9 @@
 import { c } from './theme';
 
 export const OSM_CREDIT = '© OpenStreetMap contributors';
+/** Address data: Open G-NAF EULA asks for the creator, the licence, and a note that it was modified (merged with OpenStreetMap). */
+export const GNAF_CREDIT = 'Addresses: G-NAF © Geoscape Australia, Open G-NAF EULA, modified';
+export const GNAF_LICENCE_URL = 'https://data.gov.au/data/dataset/geocoded-national-address-file-g-naf';
 
 export function navyStyle(tileUrl: string, glyphsUrl?: string) {
   const road = (id: string, classes: string[], color: string, width: number | unknown[]) => ({

@@ -170,7 +170,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     if (r.name && r.name.toLowerCase().startsWith(lq)) quality += 1; // typed the start of the name
     if (r.name && tokens(r.name).join(' ') === lq) quality += 1; // typed the whole name: these come first, nearest of them first
     if (title.includes(lq)) quality += 0.5;
-    if (r.hn && toks.includes(String(r.hn).toLowerCase()) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
+    if (r.hn && String(r.hn).toLowerCase().split(/[-–]/).some((x) => toks.includes(x)) && r.street && tokens(r.street).every((t: string) => toks.includes(t))) quality += 2; // the exact address typed
     const distKm = near ? km(near.lat, near.lon, r.lat, r.lon) : undefined;
     const score = Math.log10(1 + r.imp * 1000) + quality; // importance prior, 0..~3, plus text quality
     return { ...r, score, quality: streetIds.has(r.id) ? 1 : quality, distKm, streetOnly: streetIds.has(r.id), missingNumber: streetIds.has(r.id) ? toks.find((t) => /^\d+[a-z]?$/.test(t)) : undefined };
@@ -191,7 +191,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   // drop duplicates (same name in the same place)
   const seen = new Set<string>(), out: Hit[] = [];
   for (const h of hits) {
-    const key = `${h.name}|${h.hn}|${h.street}|${h.city}`;
+    const key = `${h.name}|${h.hn}|${h.street}|${h.hn ? h.locality : ""}|${h.city}`; // numbered addresses differ by suburb; road segments do not
     if (seen.has(key)) continue;
     seen.add(key); out.push(h);
     if (out.length >= limit) break;

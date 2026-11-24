@@ -6,7 +6,7 @@ import { initVoice, say, setMuted } from './src/voice';
 import * as Linking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
-import { FOLLOW, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
+import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
@@ -276,6 +276,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       {menuOpen && (
         <View style={s.menu}>
           <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
           <Pressable onPress={() => setMenuOpen(false)} style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
         </View>
@@ -312,7 +313,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
           </>
         )}
-        <Text style={s.credit}>{OSM_CREDIT}</Text>
+        <Text style={s.credit}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>
       </View>
     </View>
   );
