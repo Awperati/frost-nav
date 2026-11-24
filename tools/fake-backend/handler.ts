@@ -9,6 +9,13 @@ export interface Res { status: number; headers?: Record<string, string>; json?: 
 export type TileSource = (z: number, x: number, y: number) => { data: Uint8Array; gzip: boolean } | null;
 interface Pt { lat: number; lon: number }
 
+/** Valhalla's polyline with 6 decimals, from [lon, lat] points. */
+function encodePolyline6(shape: [number, number][]): string {
+  let out = '', pLat = 0, pLon = 0;
+  const enc = (v: number) => { let n = v < 0 ? ~(v << 1) : v << 1, r = ''; while (n >= 0x20) { r += String.fromCharCode((0x20 | (n & 0x1f)) + 63); n >>= 5; } return r + String.fromCharCode(n + 63); };
+  for (const [lon, lat] of shape) { const la = Math.round(lat * 1e6), lo = Math.round(lon * 1e6); out += enc(la - pLat) + enc(lo - pLon); pLat = la; pLon = lo; }
+  return out;
+}
 const rad = (d: number) => (d * Math.PI) / 180;
 const metres = (a: Pt, b: Pt) => Math.hypot(rad(b.lon - a.lon) * Math.cos(rad((a.lat + b.lat) / 2)), rad(b.lat - a.lat)) * 6371008.8;
 const load = (dir: string, f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8'));
@@ -27,6 +34,12 @@ export function makeHandler(recordedDir: string, tiles: TileSource | null, addre
     if (locs.length < 2) return { status: 400, json: { error: 'a route needs two points' } };
     const costing = body.costing === 'pedestrian' ? 'pedestrian' : 'auto';
     const first = locs[0], last = locs[locs.length - 1];
+    // 49 Bridge Road, Mackay (a numbered address the recordings do not cover): a straight made-up route along the street from the west, ending on the street 34 m north of the point, as the real router does
+    if (metres(last, { lat: -21.16382, lon: 149.19018 }) < 400) {
+      const end: [number, number] = [last.lon + 0.00005, last.lat + 0.000306], pts: [number, number][] = [0, 1, 2, 3, 4, 5, 6].map((i) => [end[0] - 0.0065 + (0.0065 * i) / 6, end[1]]);
+      const total = metres({ lat: end[1], lon: pts[0][0] }, { lat: end[1], lon: end[0] });
+      return { status: 200, json: { trip: { status: 0, summary: { length: total / 1000, time: total / 10 }, legs: [{ shape: encodePolyline6(pts), maneuvers: [{ instruction: 'Drive east on Bridge Road.', type: 1, length: total / 1000, time: total / 10, begin_shape_index: 0, end_shape_index: 6 }, { instruction: 'You have arrived at your destination.', type: 4, length: 0, time: 0, begin_shape_index: 6, end_shape_index: 6 }] }] } } };
+    }
     const isLoop = locs.length > 2 || metres(first, last) < 50;
     const pool = routes.filter((r) => r.costing === costing && !!r.loop === (isLoop && costing === 'pedestrian'));
     const cands = pool.length ? pool : routes.filter((r) => r.costing === costing);
