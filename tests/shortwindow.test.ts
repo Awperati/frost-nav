@@ -13,6 +13,6 @@ describe('the top panel in a short window', () => {
   it('the bottom panel is capped at half the window and scrolls too, so the two never need more room than there is', () => {
     expect(app).toContain('{ right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(');
     expect(app).toContain('contentContainerStyle={{ gap: space.choiceGap }}>');
-    expect(app).toContain("        </ScrollView>\n        <Text style={s.credit}"); // the map credit stays in view, outside the scroll
+    expect(app).toContain("        </ScrollView>\n        {!land && <Text style={s.credit}"); // the map credit stays in view, outside the scroll
   });
 });
