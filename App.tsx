@@ -288,7 +288,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       {mode === 'drive' && navigating && (
         <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }]} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
           <Text style={s.limitNum} maxFontSizeMultiplier={1.2}>{lim ?? '--'}</Text>
-          <Text style={[s.limitSub, over && s.limitSubOver]} maxFontSizeMultiplier={1.2}>{kmh} km/h</Text>
+          <Text style={[s.limitSub, over && s.limitSubOver]} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{kmh} km/h</Text>
         </View>
       )}
 
@@ -360,7 +360,7 @@ const s = StyleSheet.create({
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
   // Speed sign in the Frost palette: navy disc, ice-blue ring, white limit; over the limit the ring and speed turn soft red.
-  limit: { position: 'absolute', right: space.pad, minWidth: 72, minHeight: 72, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
+  limit: { position: 'absolute', right: space.pad, minWidth: 72, minHeight: 72, paddingHorizontal: 8, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
   limitOver: { borderColor: c.error },
   limitNum: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
   limitSub: { color: c.iceLine, fontSize: 10, marginTop: -2 },
