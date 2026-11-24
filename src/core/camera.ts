@@ -21,6 +21,15 @@ export function followPadding(screenH: number): { top: number; bottom: number; l
   return { top: Math.round(screenH * 0.45), bottom: 0, left: 0, right: 0 };
 }
 
+/** Which side the speed sign sits on so the destination pin is not drawn under it: the usual right side, the left when the pin is there, faded when both are in the way. The pin is at `pin` (screen dp, the point of the pin), its number tag stands above it. */
+export function speedSignSide(pin: { x: number; y: number } | null, wPx: number, hPx: number, bottomPx: number, pad = 20, size = 90, lift = 16): 'right' | 'left' | 'faded' {
+  if (!pin) return 'right';
+  const top = hPx - bottomPx - lift - size, bottom = hPx - bottomPx - lift;
+  const hit = (x0: number) => pin.x + 32 > x0 && pin.x - 32 < x0 + size && pin.y + 8 > top && pin.y - 64 < bottom;
+  if (!hit(wPx - pad - size)) return 'right';
+  return hit(pad) ? 'faded' : 'left';
+}
+
 /** Compass changes smaller than this (degrees) are sensor wobble and do not turn the map while you are standing still. */
 export const COMPASS_DEADBAND = 8;
 /** The compass reading to use: true north when the phone has it, else magnetic; null when there is none (-1). */

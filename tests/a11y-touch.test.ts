@@ -24,11 +24,11 @@ describe('touch targets are at least 48 dp', () => {
 describe('the next turn is announced when it changes', () => {
   const app = src('App.tsx');
   it('the turn text and the message line are polite live regions', () => {
-    const lines = app.split('\n').filter((l) => l.includes('<Text style={s.instr}') && l.includes('(prog?.next ?? route.maneuvers[0]).text'));
+    const lines = app.split('\n').filter((l) => l.includes('<Text style={s.instr}') && l.includes('prog?.next ? bannerText(prog.next, prog.distToNextM) : route.maneuvers[0].text'));
     expect(lines).toHaveLength(1); expect(lines[0].match(/style=\{s\.instr\} accessibilityLiveRegion="polite"/g)).toHaveLength(2);
   });
   it('the distance line is a live region with a label that changes only between bands', () => {
-    expect(app).toContain('style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM) : undefined}');
+    expect(app).toContain('style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}');
   });
   it('the distance is said in bands, so it is not read out every second', () => {
     expect(turnDistanceBand(1200)).toBe('1 kilometre'); expect(turnDistanceBand(1260)).toBe('1.5 kilometres'); expect(turnDistanceBand(2600)).toBe('2.5 kilometres'); expect(turnDistanceBand(740)).toBe('500 metres');

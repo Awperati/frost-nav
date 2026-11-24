@@ -34,8 +34,20 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   said.add(key(at));
   if (close && at !== 'now') said.add(`${then!.m.shapeStart}:far`); // its "near" still comes (with its own "then" if another turn follows)
   if (at === 'now') return { at, text: m.text };
+  if (isArrive(m)) return { at, text: `Your destination is in ${roundDist(distToM)}` }; // "You have arrived" only at the real arrival
   return { at, text: at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text };
 }
+/** Valhalla's arrive maneuvers: arrive, arrive right, arrive left. */
+export const isArrive = (m: Pick<Maneuver, 'type'>) => m.type >= 4 && m.type <= 6;
+/** Farther than this from the end of the route, the banner does not say "You have arrived". */
+export const ARRIVE_NEAR_M = 30;
+export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
+/** True when the next maneuver is the arrival but it is still well ahead. */
+export const arrivalAhead = (next: Pick<Maneuver, 'type'> | null | undefined, distM: number | null | undefined) => !!next && isArrive(next) && typeof distM === 'number' && distM > ARRIVE_NEAR_M;
+/** The big line of the banner: the maneuver's own words, except an arrival that is still ahead. */
+export const bannerText = (next: Pick<Maneuver, 'type' | 'text'>, distM: number | null | undefined) => (arrivalAhead(next, distM) ? `Destination in ${fmtDist(distM as number)}` : next.text);
+/** The small line under it. */
+export const tripLine = (next: Pick<Maneuver, 'type'> | null, distM: number, remainingM: number) => `${arrivalAhead(next, distM) ? '' : `${fmtDist(distM)} to the next turn, `}${(remainingM / 1000).toFixed(1)} km left`;
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export function roundDist(m: number): string {
   if (m >= 1000) return `${(m / 1000).toFixed(1).replace(/\.0$/, '')} kilometres`;

@@ -1,5 +1,6 @@
 // The one ongoing notification a trip shows (and keeps the GPS alive with the screen off): where to, and the next turn with its distance.
 import type { Maneuver } from './valhalla';
+import { arrivalAhead } from './guidance';
 
 /** Distance as the notification shows it: the nearer, the finer (so it does not change on every fix). */
 export function noticeDistance(m: number): string {
@@ -8,9 +9,9 @@ export function noticeDistance(m: number): string {
   return `${Math.max(10, Math.round(m / 10) * 10)} m`;
 }
 
-export function noticeText(destLabel: string | undefined, next: Pick<Maneuver, 'text'> | null, distToNextM: number | null): { title: string; text: string } {
+export function noticeText(destLabel: string | undefined, next: Pick<Maneuver, 'text'> & Partial<Pick<Maneuver, 'type'>> | null, distToNextM: number | null): { title: string; text: string } {
   const title = destLabel ? `To ${destLabel}`.slice(0, 60) : 'Frost Nav trip';
-  const text = next && distToNextM !== null ? `${noticeDistance(distToNextM)} · ${next.text.replace(/\.$/, '')}` : next ? next.text : 'Trip on';
+  const text = next && distToNextM !== null ? (next.type !== undefined && arrivalAhead({ type: next.type }, distToNextM) ? `Destination in ${noticeDistance(distToNextM)}` : `${noticeDistance(distToNextM)} · ${next.text.replace(/\.$/, '')}`) : next ? next.text : 'Trip on';
   return { title, text };
 }
 

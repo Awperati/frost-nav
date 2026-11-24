@@ -28,7 +28,7 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { cameraBearing, compassReading, followPadding } from './src/core/camera';
+import { cameraBearing, compassReading, followPadding, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip } from './src/core/arrival';
@@ -37,7 +37,7 @@ import { gpsPlan } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
-import { nextPrompt } from './src/core/guidance';
+import { arrivalAhead, bannerText, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
 
@@ -289,6 +289,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const destPin = destinationMarker(route?.shape, dest);
   const zoomNow = cameraZoom(FOLLOW.zoom[mode], dest?.street && prog ? prog.remainingM : null); // close to a numbered address the camera comes in far enough to show house numbers
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
+  // The speed sign steps aside (to the left, or fades) when the destination pin comes up under it.
+  const [pinPx, setPinPx] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!destPin || !navigating || mode !== 'drive' || !mapRef.current) { setPinPx(null); return; }
+    let dead = false;
+    mapRef.current.project([destPin.lon, destPin.lat]).then((p) => { if (!dead) setPinPx({ x: p[0], y: p[1] }); }, () => { if (!dead) setPinPx(null); });
+    return () => { dead = true; };
+  }, [shown?.lat, shown?.lon, destPin?.lat, destPin?.lon, zoomNow, heading, mode, navigating]);
+  const signSide = speedSignSide(pinPx, width, height, bottomH);
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
     : { type: 'FeatureCollection' as const, features: [] };
@@ -372,8 +381,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
-        {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM) : undefined}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM) : route.maneuvers[0].text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {route && dest?.corrected && <Text style={s.sub}>{CORRECTION_TAG}</Text>}
@@ -388,7 +397,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       )}
 
       {mode === 'drive' && navigating && (
-        <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }]} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
+        <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }, signSide === 'left' && { right: undefined, left: space.pad }, signSide === 'faded' && { opacity: 0.35 }]} pointerEvents={signSide === 'faded' ? 'none' : 'auto'} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
           <Text style={s.limitNum} maxFontSizeMultiplier={1.2}>{lim ?? '--'}</Text>
           <Text style={[s.limitSub, over && s.limitSubOver]} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{kmh} km/h</Text>
         </View>
@@ -512,4 +521,3 @@ export default function App() {
   return state === 'in' ? <Main onLoggedOut={() => setState('out')} /> : <LoginScreen onDone={() => setState('in')} />;
 }
 
-function fmtDist(m: number): string { return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`; }

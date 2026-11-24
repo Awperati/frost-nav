@@ -42,7 +42,7 @@ export function turnDistanceBand(m: number): string {
   const km = Math.round(m / 500) / 2; // 1, 1.5, 2 ...
   return `${km} ${km === 1 ? 'kilometre' : 'kilometres'}`;
 }
-export function turnLabel(distToNextM: number, remainingM: number): string {
+export function turnLabel(distToNextM: number, remainingM: number, toDestination = false): string {
   const band = turnDistanceBand(distToNextM), left = remainingM >= 10000 ? Math.round(remainingM / 1000) : Math.round(remainingM / 500) / 2;
-  return `${band === 'now' ? 'The turn is now' : `${band} to the next turn`}, ${left} ${left === 1 ? 'kilometre' : 'kilometres'} left`;
+  return `${band === 'now' ? (toDestination ? 'The destination is here' : 'The turn is now') : `${band} to the ${toDestination ? 'destination' : 'next turn'}`}, ${left} ${left === 1 ? 'kilometre' : 'kilometres'} left`;
 }
