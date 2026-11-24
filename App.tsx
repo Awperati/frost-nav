@@ -23,9 +23,11 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { cameraBearing, compassFollow, compassReading, followPadding, smoothHeading, usableHeading } from './src/core/camera';
+import { cameraBearing, compassReading, followPadding } from './src/core/camera';
+import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
+import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip } from './src/core/arrival';
-import { arrowHeading, remainingLine } from './src/core/puck';
+import { remainingLine } from './src/core/puck';
 import { gpsPlan } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
@@ -104,11 +106,20 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   useEffect(() => { const s = AppState.addEventListener('change', (st) => setAppActive(st === 'active')); return () => s.remove(); }, []);
   const askedLocation = useRef(false);
+  // Which way the map and the arrow point: compass and GPS course fused (core/orientation.ts). The screen is told at most about ten times a second.
+  const fuser = useRef(new HeadingFuser()), published = useRef<{ h: number | null; t: number }>({ h: null, t: 0 });
+  const [compassMsg, setCompassMsg] = useState<string | null>(null);
+  const publishHeading = () => {
+    const now = Date.now(), r = fuser.current.read(now);
+    if (shouldPublish(published.current.h, published.current.t, r.heading, now)) { published.current = { h: r.heading, t: now }; setHeading(r.heading); setCourse(r.heading); }
+    const note = compassNote(r); setCompassMsg((m) => (m === note ? m : note));
+  };
   const plan = gpsPlan(!!route, appActive), planKey = JSON.stringify(plan);
   useEffect(() => {
     if (!plan.watch) return;
     let sub: Location.LocationSubscription | undefined;
     let compass: Location.LocationSubscription | undefined;
+    let stopCompass: (() => void) | undefined;
     let gone = false;
     (async () => {
       // Ask only when not yet allowed, and only once per run: the permission screen itself makes the app inactive, which restarts this effect (a loop of screens).
@@ -118,19 +129,20 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
         speed.current = l.coords.speed ?? 0;
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
-        setHeading((h) => smoothHeading(h, usableHeading(h, l.coords.heading, l.coords.speed)));
-        setCourse((h) => arrowHeading(h, l.coords.heading, l.coords.speed));
+        fuser.current.onGps(l.coords.heading, l.coords.speed, Date.now()); setSensorLocation(l.coords.latitude, l.coords.longitude, l.coords.altitude); publishHeading();
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
       if (gone) { sub.remove(); return; }
-      // Slow or stopped: the GPS course is noise, so the map follows the phone's compass instead.
+      // Slow or stopped: the GPS course is noise, so the map follows the phone's compass instead (fast rotation-vector sensor; the older expo compass when the phone has none).
       if (!plan.compass) return;
+      const off = watchCompass((cs) => { fuser.current.onCompass(cs.deg, cs.accuracy, Date.now()); publishHeading(); });
+      if (off) { if (gone) off(); else stopCompass = off; return; }
       try {
-        const c = await Location.watchHeadingAsync((hd) => setHeading((h) => compassFollow(h, compassReading(hd.trueHeading, hd.magHeading), speed.current)));
+        const c = await Location.watchHeadingAsync((hd) => { fuser.current.onCompass(compassReading(hd.trueHeading, hd.magHeading), hd.accuracy, Date.now()); publishHeading(); });
         if (gone) c.remove(); else compass = c;
       } catch { /* no compass on this phone: GPS course only */ }
     })();
-    return () => { gone = true; sub?.remove(); compass?.remove(); };
+    return () => { gone = true; sub?.remove(); compass?.remove(); stopCompass?.(); };
   }, [planKey]);
 
   // Incoming links: geo:, google.navigation:, shares and the Flash pickup -> drop-off link.
@@ -261,7 +273,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   return (
     <View style={s.root}>
       <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
-        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={400} easing="linear" />}
+        {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={200} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(
           <GeoJSONSource id="route" data={line}>
@@ -332,6 +344,12 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
         </ScrollView>
       </View>
+
+      {compassMsg && (
+        <View style={[s.compassNote, { bottom: bottomH + 16 }]} accessible accessibilityLiveRegion="polite" accessibilityLabel={compassMsg}>
+          <Text style={s.compassNoteText}>{compassMsg}</Text>
+        </View>
+      )}
 
       {mode === 'drive' && navigating && (
         <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }]} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
@@ -415,6 +433,8 @@ const s = StyleSheet.create({
   limitNum: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
   limitSub: { color: c.iceLine, fontSize: 10, marginTop: -2 },
   limitSubOver: { color: c.error, fontWeight: '700' },
+  compassNote: { position: 'absolute', left: space.pad, maxWidth: '60%', backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, paddingVertical: 6, paddingHorizontal: 10 },
+  compassNoteText: { color: c.muted, fontSize: 13 },
   endBtn: { backgroundColor: c.iceDeep, paddingHorizontal: 28 },
   endText: { color: c.navy, fontSize: 16, fontWeight: '700' },
   menu: { position: 'absolute', right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: 6 },

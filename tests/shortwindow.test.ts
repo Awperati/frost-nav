@@ -8,7 +8,7 @@ describe('the top panel in a short window', () => {
   it('is capped above the bottom panel and scrolls when it does not fit', () => {
     expect(app).toContain('maxHeight: Math.max(140, height - bottomH - 48 - 12)');
     expect(app).toContain('<ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>');
-    expect(app).toContain('        </ScrollView>\n      </View>\n\n      {mode === \'drive\' && navigating');
+    expect(app).toContain('        </ScrollView>\n      </View>\n\n      {compassMsg && (');
   });
   it('the bottom panel is capped at half the window and scrolls too, so the two never need more room than there is', () => {
     expect(app).toContain('{ maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(');
