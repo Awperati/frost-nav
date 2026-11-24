@@ -11,7 +11,8 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
-import { AuthError, dropSession, loadSession, logout } from './src/auth';
+import { dropSession, loadSession, logout } from './src/auth';
+import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
@@ -23,7 +24,13 @@ const MODES: Mode[] = ['drive', 'walk', 'run'];
 const LOOPS = [3000, 5000, 10000];
 
 function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
-  const fail = (e: unknown) => { if (e instanceof AuthError) { dropSession().then(onLoggedOut); } setMsg(String((e as Error).message)); };
+  const [retry, setRetry] = useState<(() => void) | null>(null);
+  // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
+  const fail = (e: unknown, again?: () => void) => {
+    const f = describeFailure(e);
+    if (f.signIn) { dropSession().then(onLoggedOut); return; }
+    setMsg(f.message); setRetry(f.retry && again ? () => again : null);
+  };
   const { height } = useWindowDimensions();
   const [mode, setMode] = useState<Mode>('drive');
   const [pos, setPos] = useState<Place | null>(null);
@@ -80,7 +87,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Search as you type (after a short pause).
   useEffect(() => {
     if (!worthSearching(q)) { setResults([]); return; }
-    const t = setTimeout(() => { searchPlaces(q, posRef.current).then(setResults).catch(fail); }, 350);
+    const t = setTimeout(() => { searchPlaces(q, posRef.current).then(setResults).catch((e) => { if (!(e instanceof RateLimitedError)) fail(e); }); }, 350); // typing retries by itself
     return () => clearTimeout(t);
   }, [q]);
 
@@ -88,36 +95,40 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     const from = pickup ?? pos;
     if (!from || !dest) return;
-    fetchRoute([from, dest], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
+    const go = () => { setRetry(null); fetchRoute([from, dest], mode).then((r) => { said.current.clear(); setMsg(''); setRoute(r); }).catch((e) => fail(e, go)); };
+    go();
   }, [dest, pickup, mode, pos === null]);
 
   // New route: start tracking it, and (driving) fetch the speed limits along it.
   const tracker = useRef<RouteTracker | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
-  const lastReroute = useRef(0);
+  const gate = useRef(new RerouteGate());
   useEffect(() => {
     tracker.current = route ? new RouteTracker(route, TRACKER_DEFAULTS[mode]) : null;
     setProg(null); setLimits([]);
-    if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch(() => {});
+    if (route && mode === 'drive') fetchLimits(route).then(setLimits).catch((e) => { if (describeFailure(e).signIn) fail(e); }); // no limits is fine, a dead login is not
   }, [route]);
 
   // Each GPS fix: progress along the route, arrival, off-route rerouting, voice.
   useEffect(() => {
     const t = tracker.current;
     if (!pos || !route || !t) return;
-    const p = t.update(pos);
+    const p = t.update(pos, Date.now());
     setProg(p);
     if (p.state === 'arrived') {
       say('You have arrived.', true);
       tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg('You have arrived');
       return;
     }
-    if (p.state === 'off' && Date.now() - lastReroute.current > 8000) {
-      lastReroute.current = Date.now();
+    if (p.state === 'off' && gate.current.canStart(Date.now())) {
+      gate.current.start();
       const end = route.shape[route.shape.length - 1];
       say('Rerouting.', true);
-      fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
+      const go = () => fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode)
+        .then((r) => { gate.current.done(Date.now(), true); said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
+        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); fail(e, () => { gate.current.reset(); go(); }); }); // keeps the old route on screen
+      go();
       return;
     }
     if (p.next) {
@@ -171,7 +182,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         )}
         {route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
-        {route && prog?.state === 'off' && <Text style={s.sub}>Off route, finding a new one</Text>}
+        {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
+        {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
+        {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
       </View>
 
       {mode === 'drive' && navigating && (
@@ -206,7 +219,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
             <View style={s.row}>
               {LOOPS.map((d) => (
-                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setRoute(r); }).catch(fail); }} style={s.chip}>
+                <Pressable key={d} disabled={!pos} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => fetchLoop(pos, d, heading, lm).then((r) => { said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => fail(e, go)); go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}

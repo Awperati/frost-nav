@@ -55,17 +55,19 @@ export interface Progress {
   snapped: Place;
 }
 
-export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number }
-export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30 }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15 } } as const;
+/** offRouteSec: how long you must stay away from the route before it counts (GPS jitter and short detours do not reroute). */
+export interface TrackerOpts { offRouteM: number; offRouteFixes: number; arriveM: number; offRouteSec?: number }
+export const TRACKER_DEFAULTS = { drive: { offRouteM: 50, offRouteFixes: 3, arriveM: 30, offRouteSec: 6 }, walk: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10 }, run: { offRouteM: 30, offRouteFixes: 3, arriveM: 15, offRouteSec: 10 } } as const;
 
 export class RouteTracker {
   route: Route; cum: number[]; opts: TrackerOpts;
-  private index = 0; private offCount = 0; private arrived = false;
+  private index = 0; private offCount = 0; private offSince: number | null = null; private arrived = false;
   constructor(route: Route, opts: TrackerOpts) { this.route = route; this.cum = cumulative(route.shape); this.opts = opts; }
 
   get totalM() { return this.cum[this.cum.length - 1] ?? 0; }
 
-  update(p: Place): Progress {
+  /** nowMs is the time of this GPS fix; when given, being off route must also last offRouteSec. */
+  update(p: Place, nowMs?: number): Progress {
     const s = snap(this.route.shape, this.cum, p, Math.max(0, this.index - 2));
     const remainingM = Math.max(0, this.totalM - s.alongM);
     const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
@@ -74,12 +76,13 @@ export class RouteTracker {
     const tLat = this.route.target?.lat ?? last[1], tLon = this.route.target?.lon ?? last[0];
     const endDist = flat(p.lat, p.lon, tLat, tLon);
 
-    if (s.distFromRouteM <= this.opts.offRouteM) { this.offCount = 0; this.index = s.index; }
-    else this.offCount++;
+    if (s.distFromRouteM <= this.opts.offRouteM) { this.offCount = 0; this.offSince = null; this.index = s.index; }
+    else { this.offCount++; if (this.offSince === null && nowMs !== undefined) this.offSince = nowMs; }
+    const longEnough = nowMs === undefined || this.opts.offRouteSec === undefined || (this.offSince !== null && nowMs - this.offSince >= this.opts.offRouteSec * 1000);
 
     // Arrival: close to the end AND (nearly) all of the route done, so a loop that starts where it ends does not "arrive" at once.
     if (!this.arrived && endDist <= this.opts.arriveM && remainingM <= this.opts.arriveM + 20) this.arrived = true;
-    const state = this.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes ? 'off' : 'on';
+    const state = this.arrived ? 'arrived' : this.offCount >= this.opts.offRouteFixes && longEnough ? 'off' : 'on';
     return { state, alongM: s.alongM, remainingM, index: s.index, distFromRouteM: s.distFromRouteM, next, distToNextM, snapped: { lat: s.lat, lon: s.lon } };
   }
 }

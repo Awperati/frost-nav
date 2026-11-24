@@ -8,7 +8,7 @@ const KEY = 'frostnav.session';
 let current: Session | null = null;
 let headerId: string | null = null;
 
-export class AuthError extends Error {}
+export { AuthError } from './core/failure';
 
 /** Map tile requests are made by the native map, so the token is attached there. */
 function applyMapHeader() {

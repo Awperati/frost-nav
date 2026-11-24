@@ -34,6 +34,10 @@ describe('tracker', () => {
     const p = mk().update(at(400));
     expect(p.state).toBe('on'); expect(p.next?.text).toBe('Turn right.'); expect(p.distToNextM).toBeCloseTo(200, -1); expect(p.remainingM).toBeCloseTo(600, -1);
   });
+  it('GPS jitter: fixes bouncing in and out never reach off', () => { const t = mk(); let s = 'on'; for (let i = 0; i < 20; i++) s = t.update(at(300 + i * 5, i % 2 ? 120 : 0), i * 1000).state; expect(s).toBe('on'); });
+  it('three far fixes are not enough until six seconds have passed (driving)', () => { const t = mk(); t.update(at(300, 120), 0); t.update(at(310, 120), 2000); expect(t.update(at(320, 120), 4000).state).toBe('on'); expect(t.update(at(330, 120), 5900).state).toBe('on'); expect(t.update(at(340, 120), 6000).state).toBe('off'); });
+  it('walking waits ten seconds', () => { const t = new RouteTracker(route, TRACKER_DEFAULTS.walk); t.update(at(300, 60), 0); t.update(at(305, 60), 4000); expect(t.update(at(310, 60), 9000).state).toBe('on'); expect(t.update(at(315, 60), 10000).state).toBe('off'); });
+  it('coming back to the route restarts the clock', () => { const t = mk(); t.update(at(300, 120), 0); t.update(at(310, 120), 2000); t.update(at(320), 3000); t.update(at(330, 120), 4000); t.update(at(340, 120), 5000); expect(t.update(at(350, 120), 9000).state).toBe('on'); });
   it('one stray fix is not off route', () => { const t = mk(); expect(t.update(at(300, 120)).state).toBe('on'); });
   it('three fixes in a row off the line is off route', () => {
     const t = mk(); t.update(at(300, 120)); t.update(at(310, 120));
