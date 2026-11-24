@@ -33,7 +33,7 @@ describe('the speed sign', () => {
     expect(fixSpeed(13.9, a, b)).toBe(13.9); expect(fixSpeed(0, a, b)).toBe(0);
     expect(fixSpeed(null, a, b)).toBeCloseTo(20, 0); expect(fixSpeed(-1, a, b)).toBeCloseTo(20, 0); expect(fixSpeed(undefined, null, b)).toBe(0);
     expect(fixSpeed(null, a, { ...b, t: 20_000 })).toBe(0); // fixes too far apart in time
-    expect(fixSpeed(null, a, { ...destination(a, 0, 500), t: 2000 })).toBe(0); // a jump, not driving
+    expect(fixSpeed(null, a, { ...destination(a, 0, 500), t: 2000 })).toBeGreaterThan(70); // (the SpeedFilter throws a jump like this away: see round3.test.ts)
   });
-  it('is wired', () => { const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n'); expect(app).toContain('speed.current = fixSpeed(l.coords.speed, lastFix.current, fix)'); });
+  it('is wired', () => { const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n'); expect(app).toContain('speed.current = speedFilter.current.next(l.coords.speed, fix)'); });
 });

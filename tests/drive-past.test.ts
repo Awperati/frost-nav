@@ -34,5 +34,5 @@ describe('driving east along the street to a numbered address whose point is a l
     const loop: Route = { ...route, shape: [...shape, ...shape.slice(0, 10).reverse()], target: { ...target, street: 'Bridge Road' } };
     const t = new RouteTracker(loop, TRACKER_DEFAULTS.drive); expect(t.update(at(0), 0, 10).state).toBe('on'); expect(t.update(at(40), 3000, 10).state).toBe('on');
   });
-  it('the arrival card of a numbered address stays 30 s so the correction button can be used', () => expect(readFileSync('App.tsx', 'utf8')).toContain('arrivedCard.place?.street ? 30000 : 8000'));
+  it('the arrival card of a numbered address stays until Done or driving off, so the correction button can be used', () => { const a = readFileSync('App.tsx', 'utf8'); expect(a).toContain('movedOff(arrivedCard.at, pos)'); expect(a).not.toContain('30000 : 8000'); });
 });

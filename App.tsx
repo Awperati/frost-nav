@@ -31,7 +31,7 @@ import { parseIncoming, type Mode, type Place } from './src/core/intents';
 import { cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
-import { formatTrip } from './src/core/arrival';
+import { formatTrip, movedOff } from './src/core/arrival';
 import { remainingLine } from './src/core/puck';
 import { gpsPlan } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
@@ -39,7 +39,7 @@ import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
 import { OFFLINE_NOTE, OFFLINE_SEARCH, isOffline, localMatches, quietWhileNavigating } from './src/core/offline';
 import { DeadReckoner, pointAlong } from './src/core/deadReckon';
-import { fixSpeed, type Fix } from './src/core/fixSpeed';
+import { SpeedFilter, type Fix } from './src/core/fixSpeed';
 import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
@@ -124,7 +124,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const speed = useRef(0);
-  const lastFix = useRef<Fix | null>(null);
+  const speedFilter = useRef(new SpeedFilter());
 
   posRef.current = pos;
   const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
@@ -155,7 +155,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (!ok) return setMsg('Location permission is needed');
       sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
         const fix: Fix = { lat: l.coords.latitude, lon: l.coords.longitude, t: Date.now() };
-        speed.current = fixSpeed(l.coords.speed, lastFix.current, fix); lastFix.current = fix; // the phone's own reading, or worked out from the last two fixes when it gives none
+        speed.current = speedFilter.current.next(l.coords.speed, fix); // the phone's own reading, or worked out from the last two fixes when it gives none; a glitch or a jump is not shown
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         fuser.current.onGps(l.coords.heading, l.coords.speed, Date.now()); setSensorLocation(l.coords.latitude, l.coords.longitude, l.coords.altitude); publishHeading();
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
@@ -244,7 +244,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null; clearTrip();
       tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
-      setArrivedCard({ label, trip, place: dest }); tripEnded();
+      setArrivedCard({ label, trip, place: dest, at: posRef.current ?? pos }); tripEnded();
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
@@ -265,8 +265,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Arrival: a card with the place and trip time; it closes by itself after 8 s or on Done.
   const tripStart = useRef<number | null>(null);
-  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; place: Place | null } | null>(null);
-  useEffect(() => { if (!arrivedCard) return; const t = setTimeout(() => setArrivedCard(null), arrivedCard.place?.street ? 30000 : 8000); return () => clearTimeout(t); }, [arrivedCard]);
+  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; place: Place | null; at: { lat: number; lon: number } | null } | null>(null);
+  // The arrival card stays until you tap Done, start another trip, or drive off (150 m from where you arrived).
+  useEffect(() => { if (arrivedCard?.at && pos && movedOff(arrivedCard.at, pos)) setArrivedCard(null); }, [pos, arrivedCard]);
   useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
   const [menuOpen, setMenuOpen] = useState(false);
   const mapRef = useRef<MapRef>(null);

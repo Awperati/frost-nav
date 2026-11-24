@@ -1,6 +1,6 @@
 // Which spoken prompt to say, and when, given distance to the next maneuver and speed.
 import type { Maneuver } from './valhalla';
-export interface Prompt { at: 'far' | 'near' | 'now'; text: string }
+export interface Prompt { at: 'early' | 'far' | 'near' | 'now'; text: string }
 
 /** Prompt distances in metres by speed (m/s): drivers get earlier warnings than walkers. */
 export function promptDistances(speedMs: number): { far: number; near: number; now: number } {
@@ -8,6 +8,10 @@ export function promptDistances(speedMs: number): { far: number; near: number; n
   if (speedMs > 6) return { far: 400, near: 150, now: 25 };
   return { far: 80, near: 40, now: 12 };
 }
+/** On a motorway the first warning comes 2 km out: when you are doing 90 km/h or more, or a ramp, exit, fork or merge is the next step at 60 km/h or more. */
+export const EARLY_M = 2000, EARLY_SPEED_MS = 25, EARLY_STEP_SPEED_MS = 16;
+export const isMotorwayStep = (m: Pick<Maneuver, 'type'>) => (m.type >= 17 && m.type <= 25) || m.type === 37 || m.type === 38;
+export const earlyWarning = (m: Pick<Maneuver, 'type'>, speedMs: number) => speedMs >= EARLY_SPEED_MS || (isMotorwayStep(m) && speedMs > EARLY_STEP_SPEED_MS);
 /** The turn after this one counts as close when it comes within this many metres of it: driving 150, on foot 40. */
 export const closeGapM = (speedMs: number) => (speedMs > 6 ? 150 : 40);
 /** Our own wording of the turn without Valhalla's own ". Then ..." tail and the full stop. */
@@ -20,13 +24,13 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   // two turns close together are called as one: "Turn left, then turn right"; the second turn's own far prompt is then not needed
   const text = close ? `${bare(m.verbal ?? m.text)}, then ${lower(bare(then!.m.verbal ?? then!.m.text))}` : (m.verbal ?? m.text);
   const key = (a: string) => `${m.shapeStart}:${a}`;
-  const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : null;
+  const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : distToM <= EARLY_M && earlyWarning(m, speedMs) ? 'early' : null;
   if (!at || said.has(key(at))) return null;
   if (at !== 'now' && sinceLastS !== undefined && sinceLastS < MIN_PROMPT_GAP_S) return null; // too soon after the last one: it is asked again on a later fix, nothing is marked said
   // turns are called in route order: once a later turn has had its "near" or "now", this one is behind you (GPS error near a corner can flip the next turn back for a fix)
   for (const k of said) { const [ss, band] = k.split(':'); if (Number(ss) > m.shapeStart && (band === 'near' || band === 'now')) return null; }
   // GPS error can push the distance back out of a band it already left ("now" then "near" again): the later prompts count as the earlier ones said
-  if ((['far', 'near', 'now'] as const).slice(['far', 'near', 'now'].indexOf(at) + 1).some((later) => said.has(key(later)))) return null;
+  if ((['early', 'far', 'near', 'now'] as const).slice(['early', 'far', 'near', 'now'].indexOf(at) + 1).some((later) => said.has(key(later)))) return null;
   // a turn that is only just ahead gets the one short "now" prompt, not "near" and then "now" a second later
   if (at === 'near' && distToM <= d.now * 2 && !(m.type >= 4 && m.type <= 6)) {
     said.add(key(at));
@@ -38,7 +42,7 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   if (close && at !== 'now') said.add(`${then!.m.shapeStart}:far`); // its "near" still comes (with its own "then" if another turn follows)
   if (at === 'now') return { at, text: speakable(isArrive(m) ? 'Your destination is ahead.' : speedMs > FAST_MS && m.short ? m.short : m.text) }; // (at motorway speed the last call is Valhalla's short one: 40 m is under two seconds) // 'You have arrived' is said at the real arrival, which a numbered address reaches later (within 12 m)
   if (isArrive(m)) return { at, text: `Your destination is in ${roundDist(distToM)}` }; // "You have arrived" only at the real arrival
-  return { at, text: speakable(at === 'far' ? `In ${roundDist(distToM)}, ${lower(text)}` : text) };
+  return { at, text: speakable(at === 'far' || at === 'early' ? `In ${roundDist(distToM)}, ${lower(text)}` : text) };
 }
 /** Faster than this (m/s, 80 km/h) the last call before a turn is the short one. */
 export const FAST_MS = 22;

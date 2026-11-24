@@ -79,3 +79,10 @@ export function formatTrip(seconds: number): string {
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
+
+/** The arrival card stays until you tap Done or drive off: this far (metres) from where you arrived counts as driving off. */
+export const CARD_MOVE_OFF_M = 150;
+export function movedOff(from: { lat: number; lon: number }, to: { lat: number; lon: number }, m = CARD_MOVE_OFF_M): boolean {
+  const k = Math.cos(from.lat * Math.PI / 180), dy = (to.lat - from.lat) * 111320, dx = (to.lon - from.lon) * 111320 * k;
+  return Math.hypot(dx, dy) >= m;
+}
