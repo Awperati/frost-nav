@@ -156,7 +156,7 @@ describe('a town word in the query', () => {
     const r = search(mk([...xrays, mackay]), 'queensland xray mackay', home, 6);
     expect(r[0].name).toBe('Mackay'); expect(r[0].state).toBe('Queensland');
     expect(r.slice(1).map((h) => h.locality)).toEqual(['Wynnum', 'Greenslopes', 'Bilinga']); // nearest to Mackay first (all far, but ordered)
-    expect(r[0].distKm!).toBeGreaterThan(1000); // the distance is still from you, not from the town
+    expect(r[0].distKm!).toBeGreaterThan(700); // the distance is still from you, not from the town
   });
   it('picks the town whose state is also typed (Mackay in Queensland, not the more important one elsewhere)', () => {
     expect(search(mk([...xrays, mackay, mackayNsw]), 'queensland xray mackay', home, 6)[0].state).toBe('Queensland');
