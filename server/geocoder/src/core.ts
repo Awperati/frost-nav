@@ -3,6 +3,8 @@
 // instead of scoring millions of addresses. No network, no Google data.
 import type { DatabaseSync } from 'node:sqlite';
 
+/** 2 = every row also carries two grid-cell words (0.1 and 1 degree cells), so "near me" is a word match, not a scan. */
+export const DB_VERSION = 2;
 export interface Doc {
   name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
   lat: number; lon: number; imp: number; kind: string;
@@ -41,8 +43,10 @@ export class Builder {
       DROP TABLE stage;
       CREATE VIRTUAL TABLE fts USING fts5(text, content='', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
       INSERT INTO fts (rowid, text)
-        SELECT id, trim(name || ' ' || hn || ' ' || street || ' ' || locality || ' ' || city || ' ' || postcode || ' ' || CASE WHEN street = '' THEN state ELSE '' END) FROM places;
+        SELECT id, trim(name || ' ' || hn || ' ' || street || ' ' || locality || ' ' || city || ' ' || postcode || ' ' || CASE WHEN street = '' THEN state ELSE '' END
+          || ' gca' || CAST((lat + 90) * 10 AS INTEGER) || 'x' || CAST((lon + 180) * 10 AS INTEGER) || ' gcb' || CAST(lat + 90 AS INTEGER) || 'x' || CAST(lon + 180 AS INTEGER)) FROM places;
       INSERT INTO fts(fts) VALUES ('optimize');
+      PRAGMA user_version = ${DB_VERSION};
     `);
   }
 }
@@ -71,6 +75,20 @@ export function km(aLat: number, aLon: number, bLat: number, bLon: number): numb
 }
 
 export interface Near { lat: number; lon: number }
+
+/** The grid-cell words around a position: the 3x3 cells of 0.1 degree (level a, about 10 km) or 1 degree (level b, about 100 km). */
+export function cellWords(near: Near, level: 'a' | 'b'): string[] {
+  const k = level === 'a' ? 10 : 1;
+  const y = Math.floor((near.lat + 90) * k), x = Math.floor((near.lon + 180) * k), out: string[] = [];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.push(`gc${level}${y + dy}x${x + dx}`);
+  return out;
+}
+const versionCache = new WeakMap<DatabaseSync, number>();
+function dbVersion(db: DatabaseSync): number {
+  let v = versionCache.get(db);
+  if (v === undefined) { v = Number((db.prepare('PRAGMA user_version').get() as any)?.user_version ?? 0); versionCache.set(db, v); }
+  return v;
+}
 
 /** How many text matches are read before ranking (they come most-important-first). Wider than the answer so a near place is not cut. */
 export const CANDIDATES = 200;
@@ -141,12 +159,19 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   /** Text matches inside the growing radii around you (10 km, then 100 km; stops once NEAR_ENOUGH are found), not already in rows. */
   const nearRows = (match: string): any[] => {
     if (!near) return [];
-    const geoStmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? AND p.lat >= ? AND p.lat <= ? AND p.lon >= ? AND p.lon <= ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
+    const cells = dbVersion(db) >= 2;
+    const geoStmt = cells
+      ? db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES)
+      : db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? AND p.lat >= ? AND p.lat <= ? AND p.lon >= ? AND p.lon <= ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
     const got: any[] = [];
-    for (const r of RADII_KM) {
+    for (const [i, r] of RADII_KM.entries()) {
       const dLat = r / 111, dLon = r / (111 * Math.max(0.05, Math.cos(rad(near.lat))));
       let more: any[] = [];
-      try { more = geoStmt.all(match, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]; } catch { more = []; }
+      try {
+        more = cells
+          ? geoStmt.all(`(${match}) AND (${cellWords(near, i === 0 ? 'a' : 'b').join(' OR ')})`) as any[]
+          : geoStmt.all(match, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[];
+      } catch { more = []; }
       for (const m of more) if (!have.has(m.id)) { have.add(m.id); got.push(m); }
       if (more.length >= NEAR_ENOUGH) break;
     }
@@ -156,7 +181,11 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   if (near && used && rows.length >= CANDIDATES) rows.push(...nearRows(used));
   // a house number was typed: the street itself near you is a fallback when the exact address is only found far away (no "49 Bridge Road" in Mackay, but Bridge Road is)
   const streetIds = new Set<number>();
-  if (near && noNum.length && noNum.length < toks.length) {
+  // an exact address within STREET_NEAR_KM makes the street fallback unnecessary (and saves two more index scans)
+  const exactNearby = !!near && rows.some((r) => r.hn && r.street
+    && String(r.hn).toLowerCase().split(/[-–]/).some((x) => toks.includes(x)) && tokens(r.street).every((t: string) => toks.includes(t))
+    && km(near.lat, near.lon, r.lat, r.lon) <= STREET_NEAR_KM);
+  if (near && !exactNearby && noNum.length && noNum.length < toks.length) {
     const streetText = noNum.join(' ');
     for (const r of nearRows(buildMatch(noNum))) {
       if (r.hn === "" && tokens(r.street).join(" ").includes(streetText) && (!r.name || tokens(r.name).join(" ") === tokens(r.street).join(" "))) { rows.push(r); streetIds.add(r.id); }

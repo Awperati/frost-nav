@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { Builder, buildMatch, km, openDb, search, toGeoJson, tokens, type Doc } from '../src/core.ts';
+import { Builder, DB_VERSION, buildMatch, cellWords, km, openDb, search, toGeoJson, tokens, type Doc } from '../src/core.ts';
 import { toDoc } from '../src/build.ts';
 
 const d_ = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
@@ -213,5 +213,24 @@ describe('a house number typed, the street is near you (49 bridge road from Mack
     const r = search(mk([...far, roadMackay]), '49 bridge road', mackayPos, 10);
     const weak = r.filter((h) => !(h.hn === '49' && h.street === 'Bridge Road') && !h.streetOnly).map((h) => h.distKm!);
     expect(weak).toEqual([...weak].sort((a, b) => a - b));
+  });
+});
+
+describe('grid cells for near-me search', () => {
+  it('3x3 cells, 0.1 degree and 1 degree', () => {
+    const a = cellWords({ lat: -21.14, lon: 149.19 }, 'a'); expect(a).toHaveLength(9); expect(a).toContain('gcaa689x3291'.replace('gcaa', 'gca')); 
+    const b = cellWords({ lat: -21.14, lon: 149.19 }, 'b'); expect(b).toHaveLength(9); expect(b).toContain('gcb68x329');
+  });
+  it('a new db carries the cell words and the version', () => {
+    const x = openDb(':memory:'); const bb = new Builder(x); bb.add({ name: 'Coles', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -21.14, lon: 149.19, imp: 0.1, kind: 'shop:supermarket' }); bb.finish();
+    expect((x.prepare('PRAGMA user_version').get() as any).user_version).toBe(DB_VERSION);
+    expect(x.prepare("SELECT count(*) c FROM fts WHERE fts MATCH 'gca688x3291 AND gcb68x329'").get()).toMatchObject({ c: 1 });
+  });
+  it('an old db (no cells) still searches near you by lat/lon', () => {
+    const x = openDb(':memory:'); const bb = new Builder(x);
+    const far = Array.from({ length: 250 }, (_, i) => d_({ name: 'Aldi', imp: 0.5 - i * 0.001, lat: -27.4 - i * 0.01, lon: 153.0 }));
+    for (const f of far) bb.add(f); bb.add(d_({ name: 'Aldi', city: 'Mascot', imp: 0.00001, lat: -33.93, lon: 151.19 })); bb.finish();
+    x.exec('PRAGMA user_version = 0');
+    expect(search(x, 'aldi', { lat: -33.89, lon: 151.27 }, 3)[0].city).toBe('Mascot');
   });
 });
