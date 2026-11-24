@@ -39,6 +39,7 @@ import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
 import { OFFLINE_NOTE, OFFLINE_SEARCH, isOffline, localMatches, quietWhileNavigating } from './src/core/offline';
 import { DeadReckoner, pointAlong } from './src/core/deadReckon';
+import { fixSpeed, type Fix } from './src/core/fixSpeed';
 import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
@@ -123,6 +124,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const speed = useRef(0);
+  const lastFix = useRef<Fix | null>(null);
 
   posRef.current = pos;
   const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
@@ -152,7 +154,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (!ok && !askedLocation.current) { askedLocation.current = true; ok = (await Location.requestForegroundPermissionsAsync()).status === 'granted'; }
       if (!ok) return setMsg('Location permission is needed');
       sub = await Location.watchPositionAsync({ accuracy: plan.accuracy === 'best' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High, distanceInterval: plan.distanceInterval, timeInterval: plan.timeInterval }, (l) => {
-        speed.current = l.coords.speed ?? 0;
+        const fix: Fix = { lat: l.coords.latitude, lon: l.coords.longitude, t: Date.now() };
+        speed.current = fixSpeed(l.coords.speed, lastFix.current, fix); lastFix.current = fix; // the phone's own reading, or worked out from the last two fixes when it gives none
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
         fuser.current.onGps(l.coords.heading, l.coords.speed, Date.now()); setSensorLocation(l.coords.latitude, l.coords.longitude, l.coords.altitude); publishHeading();
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
