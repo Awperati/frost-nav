@@ -18,7 +18,7 @@ export function mapPhoton(resp: any): SearchResult[] {
     if (!Array.isArray(c) || typeof c[0] !== 'number' || typeof c[1] !== 'number') continue;
     const street = [p.housenumber, p.street].filter(Boolean).join(' ');
     const title = p.name ?? (street || p.city || p.state || 'Place');
-    const where = [typeof p.number_not_found === 'string' ? `No number ${p.number_not_found} found here` : '', p.name ? street : '', p.locality ?? p.district, p.city, p.state].filter((x, i, a) => x && a.indexOf(x) === i && x !== title);
+    const where = [typeof p.number_not_found === 'string' ? `No number ${p.number_not_found} found here` : '', typeof p.note === 'string' ? p.note : '', p.name ? street : '', p.locality ?? p.district, p.city, p.state].filter((x, i, a) => x && a.indexOf(x) === i && x !== title);
     out.push({ title, subtitle: where.join(', '), place: { lat: c[1], lon: c[0], label: title }, ranked: typeof p.distance_m === 'number' });
   }
   return out;

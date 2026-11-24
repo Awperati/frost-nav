@@ -10,7 +10,7 @@ export interface Doc {
   name: string; hn: string; street: string; locality: string; city: string; state: string; postcode: string;
   lat: number; lon: number; imp: number; kind: string;
 }
-export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number; streetOnly?: boolean; /** the house number that was typed but not found on this street */ missingNumber?: string }
+export interface Hit extends Doc { id: number; score: number; quality: number; distKm?: number; streetOnly?: boolean; /** a short line for the app to show above this result */ note?: string; /** the house number that was typed but not found on this street */ missingNumber?: string }
 
 export function openDb(path: string, readOnly = false): DatabaseSync {
   const { DatabaseSync: DB } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
@@ -62,6 +62,14 @@ const ABBREV: Record<string, string> = {
 };
 /** Slang people type for a brand. */
 const ALIAS: Record<string, string> = { woolies: 'woolworths', maccas: 'mcdonalds', macdonalds: 'mcdonalds' };
+const UNIT_WORDS = new Set(['unit', 'flat', 'apt', 'apartment', 'suite', 'shop', 'level', 'lot']);
+/** "unit 5 21 mitchell street" and "5/21 mitchell street" are the building 21: drop the unit word and the unit number. */
+export function withoutUnit(toks: string[]): string[] {
+  let t = toks;
+  if (t.length > 2 && UNIT_WORDS.has(t[0]) && /^\d+[a-z]?$/.test(t[1])) t = t.slice(2);
+  if (t.length > 3 && /^\d+[a-z]?$/.test(t[0]) && /^\d+[a-z]?$/.test(t[1]) && !/^\d+$/.test(t[2])) t = t.slice(1);
+  return t;
+}
 /** Lowercase words and numbers from what the person typed (apostrophes dropped: McDonald's -> mcdonalds). */
 export function tokens(q: string): string[] {
   const raw = (q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’‘`]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
@@ -69,7 +77,8 @@ export function tokens(q: string): string[] {
 }
 /** FTS5 query: every word must match; the last word may be unfinished (prefix). */
 export function buildMatch(toks: string[], prefixAll = false): string {
-  return toks.map((t, i) => `"${t}"${prefixAll || i === toks.length - 1 ? '*' : ''}`).join(' ');
+  // a house number is never a prefix: 77 must not match 770 or 771
+  return toks.map((t, i) => `"${t}"${(prefixAll || i === toks.length - 1) && !/^\d+$/.test(t) ? '*' : ''}`).join(' ');
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -128,8 +137,8 @@ function findTown(db: DatabaseSync, toks: string[]): { i: number; row: any } | n
  * Text search. When nothing matches ALL the words and one of them is a town ("queensland xray mackay"), the town comes first and the
  * rest of the words are searched nearest to that town, so a place word is never just dropped.
  */
-export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
-  const toks = tokens(q);
+function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
+  const toks = withoutUnit(tokens(q));
   if (!toks.length) return [];
   const first = run(db, toks, near, limit);
   // a generic word (hospital, servo, atm): places of that kind, nearest first, above places that only have the word in their name
@@ -266,6 +275,17 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   return { hits: out, full: !!used && (fullSet.has(used) || used === possMatch) };
 }
 
+/** Far away this is no match for a typed house number: farther than this from you means "no address like that near you". */
+export const NO_ADDRESS_KM = 200;
+export const NO_ADDRESS_NOTE = 'No address like that near you';
+
+/** Text search with a position: see searchInner. A typed house number that exists only far away says so on the first result. */
+export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
+  const hits = searchInner(db, q, near, limit);
+  if (near && hits.length && tokens(q).some((t) => /^\d+[a-z]?$/.test(t)) && hits[0].hn && hits[0].quality >= 2 && hits.every((h) => !h.streetOnly && (h.distKm ?? 0) > NO_ADDRESS_KM)) hits[0] = { ...hits[0], note: NO_ADDRESS_NOTE };
+  return hits;
+}
+
 /** Same shape as Photon's answer, so the app and Caddy path stay as they are. */
 export function toGeoJson(hits: Hit[]) {
   return {
@@ -275,7 +295,7 @@ export function toGeoJson(hits: Hit[]) {
       properties: {
         ...(h.name ? { name: h.name } : {}), ...(h.hn ? { housenumber: h.hn } : {}), ...(h.street ? { street: h.street } : {}),
         ...(h.locality ? { locality: h.locality } : {}), ...(h.city ? { city: h.city } : {}), ...(h.state ? { state: h.state } : {}),
-        ...(h.postcode ? { postcode: h.postcode } : {}), ...(h.missingNumber ? { number_not_found: h.missingNumber } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '', ...(h.distKm !== undefined ? { distance_m: Math.round(h.distKm * 1000) } : {}),
+        ...(h.postcode ? { postcode: h.postcode } : {}), ...(h.missingNumber ? { number_not_found: h.missingNumber } : {}), ...(h.note ? { note: h.note } : {}), osm_key: h.kind.split(':')[0], osm_value: h.kind.split(':')[1] ?? '', ...(h.distKm !== undefined ? { distance_m: Math.round(h.distKm * 1000) } : {}),
       },
       geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
     })),

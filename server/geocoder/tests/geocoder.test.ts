@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { Builder, DB_VERSION, buildMatch, cellWords, km, openDb, search, toGeoJson, tokens, type Doc } from '../src/core.ts';
+import { Builder, DB_VERSION, buildMatch, cellWords, km, openDb, search, toGeoJson, tokens, withoutUnit, type Doc } from '../src/core.ts';
 import { toDoc } from '../src/build.ts';
 
 const d_ = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -33.87, lon: 151.21, imp: 0.0001, kind: 'place:house', ...o });
@@ -294,4 +294,35 @@ describe('more categories', () => {
     b.finish();
     expect(search(x, 'airport', { lat: -12.46, lon: 130.84 }, 3)[0].name).toBe('Darwin International Airport');
   });
+});
+
+describe('no address like that near you', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const addr = (o: Partial<Doc>) => d_({ hn: '49', street: 'Bridge Road', imp: 0.0001, ...o });
+  const darwin = { lat: -12.46, lon: 130.84 };
+  it('only far matches: the first result carries the note, the others do not', () => {
+    const r = search(mk([addr({ city: 'Hornsby', lat: -33.7, lon: 151.1 }), addr({ city: 'Richmond', lat: -37.8, lon: 144.99 })]), '49 bridge road', darwin, 5);
+    expect(r[0].note).toBe('No address like that near you'); expect(r[1].note).toBeUndefined();
+    expect((toGeoJson(r).features[0].properties as any).note).toBe('No address like that near you');
+  });
+  it('a match within 200 km: no note', () => {
+    const r = search(mk([addr({ city: 'Batchelor', lat: -13.05, lon: 131.03 }), addr({ city: 'Hornsby', lat: -33.7, lon: 151.1 })]), '49 bridge road', darwin, 5);
+    expect(r[0].city).toBe('Batchelor'); expect(r.every((h) => !h.note)).toBe(true);
+  });
+  it('a query without a house number never gets the note', () => expect(search(mk([d_({ name: 'Bunnings', lat: -33.7, lon: 151.1 })]), 'bunnings', darwin, 3).every((h) => !h.note)).toBe(true));
+  it('without a position, no note', () => expect(search(mk([addr({ city: 'Hornsby', lat: -33.7, lon: 151.1 })]), '49 bridge road', null, 3)[0].note).toBeUndefined());
+});
+
+describe('house numbers and units', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const a = (o: Partial<Doc>) => d_({ imp: 0.0001, kind: 'place:house', ...o });
+  it('a house number is not a prefix: 77 does not find 770 or 771', () => {
+    const r = search(mk([a({ hn: '770', street: 'Sandy Bay Road' }), a({ hn: '771', street: 'Sandy Bay Road' }), a({ name: 'Sandy Bay Road', street: 'Sandy Bay Road', kind: 'highway:primary', imp: 0.001 })]), '77 sandy bay road', { lat: -42.9, lon: 147.3 }, 5);
+    expect(r[0].hn).toBe('');
+  });
+  it('unit prefixes: "unit 5 21 mitchell street" and "5/21 mitchell street" mean 21 Mitchell Street', () => {
+    const x = mk([a({ hn: '21', street: 'Mitchell Street', city: 'Darwin' })]);
+    for (const q of ['unit 5 21 mitchell street', 'flat 2 21 mitchell st', '5/21 mitchell street', '21 mitchell street']) expect(search(x, q, { lat: -12.46, lon: 130.84 }, 3)[0].hn).toBe('21');
+  });
+  it('withoutUnit leaves normal queries alone', () => { expect(withoutUnit(['12', 'george', 'street'])).toEqual(['12', 'george', 'street']); expect(withoutUnit(['1', '2', '3', 'road'])).toEqual(['1', '2', '3', 'road']); });
 });

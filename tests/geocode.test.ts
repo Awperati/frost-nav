@@ -52,3 +52,10 @@ describe('street found without the number', () => {
     expect(r[0].title).toBe('Bridge Road'); expect(r[0].subtitle.startsWith('No number 49 found here')).toBe(true);
   });
 });
+
+describe('note from the server', () => {
+  it('shows the note above the address line', () => {
+    const r = mapPhoton({ features: [{ geometry: { coordinates: [151.1, -33.7] }, properties: { housenumber: '49', street: 'Bridge Road', city: 'Hornsby', note: 'No address like that near you' } }] });
+    expect(r[0].subtitle.startsWith('No address like that near you')).toBe(true);
+  });
+});
