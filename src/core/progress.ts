@@ -120,7 +120,11 @@ export class RouteTracker {
     const endDist = flat(p.lat, p.lon, tLat, tLon);
 
     // going back along the route (a U-turn where you were told to carry on) is as wrong as leaving it
-    const wrongWay = s.distFromRouteM <= this.opts.offRouteM && s.alongM < this.maxAlong - BEHIND_M;
+    // Much further along than the speed lets you be since the last good fix. On its own that is only a hint (a tunnel, a start with a wrong speed); when a fix off the line was already such a jump,
+    // a fix beside another leg of a route that runs close to itself, far from where the speed says you are, is more of the same reflections, not a position.
+    const tooFar = speedMs != null && this.onMs !== null && s.alongM > this.along + 60 + 1.5 * Math.max(speedMs, 3) * dtS;
+    if (tooFar && s.distFromRouteM > this.opts.offRouteM) this.jumpedOff = true;
+    const wrongWay = (s.distFromRouteM <= this.opts.offRouteM && s.alongM < this.maxAlong - BEHIND_M) || (this.jumpedOff && speedMs != null && this.onMs !== null && s.distFromRouteM <= this.opts.offRouteM && Math.abs(s.alongM - (this.along + speedMs * dtS)) > 80 + 0.3 * speedMs * dtS);
     if (s.distFromRouteM <= this.opts.offRouteM && !wrongWay) { this.scatterM += 0.15 * (s.distFromRouteM - this.scatterM); this.offCount = 0; this.offSince = null; this.along = s.alongM; if (nowMs !== undefined) this.onMs = nowMs; this.maxAlong = Math.max(this.maxAlong, s.alongM); }
     else { this.offCount++; if (this.offSince === null && nowMs !== undefined) this.offSince = nowMs; }
     // A real wrong turn is told apart from GPS error early: several fixes in a row well off the line, moving away from it, while the way along the route hardly advances.

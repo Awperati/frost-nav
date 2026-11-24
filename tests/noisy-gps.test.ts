@@ -113,3 +113,12 @@ describe('a route that runs close to itself', () => {
     for (const fixes of [1, 3, 6]) for (let seed = 1; seed <= 12; seed++) { const { res } = run(short, { speed: 8, noiseM: 3, jitterM: JIT, canyon: { atM: short.total * 0.4, offsetM: 150, fixes }, seed }); expect(res.falseOff, `${fixes} fixes seed ${seed}`).toBe(0); expect(res.arrived).not.toBeNull(); }
   });
 });
+
+describe('a canyon anywhere along a route that runs close to itself', () => {
+  it('up to 6 fixes (6 s) 150 m to the side is not a reroute, at seven places on each drive route', () => {
+    for (const [line, speed] of [[mater, 14], [airport, 16], [new Line(loadRoute('mackay-drive-short')), 8]] as const)
+      for (const at of [0.1, 0.2, 0.3, 0.4, 0.55, 0.7, 0.85]) for (const fixes of [3, 6]) for (let seed = 1; seed <= 6; seed++) {
+        const { res } = run(line, { speed, noiseM: 3, jitterM: JIT, canyon: { atM: line.total * at, offsetM: 150, fixes }, seed }); expect(res.falseOff, `at ${at}, ${fixes} fixes, seed ${seed}`).toBe(0); expect(res.arrived).not.toBeNull();
+      }
+  });
+});
