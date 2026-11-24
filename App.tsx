@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { initVoice, say, setMuted } from './src/voice';
@@ -213,6 +213,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {!navigating && (
           <>
             <TextInput style={s.search} placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
+            {!!results.length && (
+              <ScrollView style={{ maxHeight: Math.round(height * 0.5) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator>
             {results.map((r, i) => (
               <Pressable key={i} style={s.result} onPress={() => chooseDest(r.place)}>
                 <View style={s.resultRow}>
@@ -222,6 +224,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
                 {!!r.subtitle && <Text style={s.resultSub}>{r.subtitle}</Text>}
               </Pressable>
             ))}
+              </ScrollView>
+            )}
             {!q && !results.length && (
               <>
                 <View style={s.row}>
@@ -247,7 +251,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
             <Pressable onPress={() => setArrivedCard(null)} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr}>{(prog?.next ?? route.maneuvers[0]).text}</Text> : (results.length && !msg) ? null : <Text style={s.instr}>{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub}>{prog ? `${fmtDist(prog.distToNextM)} to the next turn, ${(prog.remainingM / 1000).toFixed(1)} km left` : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}

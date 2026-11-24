@@ -11,7 +11,7 @@ const sample = { features: [
 describe('search url', () => {
   it('encodes the query and biases to the current position', () => {
     const u = buildSearchUrl('https://x/search', ' Bondi Beach ', { lat: -33.87, lon: 151.21 });
-    expect(u).toContain('q=Bondi+Beach'); expect(u).toContain('lat=-33.87000'); expect(u).toContain('lon=151.21000'); expect(u).toContain('limit=6');
+    expect(u).toContain('q=Bondi+Beach'); expect(u).toContain('lat=-33.87000'); expect(u).toContain('lon=151.21000'); expect(u).toContain('limit=10');
   });
   it('works without a position', () => expect(buildSearchUrl('https://x/search', 'a b')).not.toContain('lat='));
   it('only searches from 3 characters', () => { expect(worthSearching('ab')).toBe(false); expect(worthSearching(' abc ')).toBe(true); });

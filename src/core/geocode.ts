@@ -3,7 +3,7 @@ import type { Place } from './intents';
 
 export interface SearchResult { title: string; subtitle: string; place: Place; /** metres from you, set when we know where you are */ distM?: number; /** the server already put these in nearest-first order (it sends distance_m) */ ranked?: boolean }
 
-export function buildSearchUrl(base: string, q: string, near?: Place | null, limit = 6): string {
+export function buildSearchUrl(base: string, q: string, near?: Place | null, limit = 10): string {
   const p = new URLSearchParams({ q: q.trim(), limit: String(limit), lang: 'en' });
   if (near) { p.set('lat', near.lat.toFixed(5)); p.set('lon', near.lon.toFixed(5)); }
   return `${base}?${p.toString()}`;

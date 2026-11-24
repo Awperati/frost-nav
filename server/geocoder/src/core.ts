@@ -80,18 +80,53 @@ export const GOOD_MARGIN = 0.5;
 export const RADII_KM = [10, 100];
 export const NEAR_ENOUGH = 40;
 
+const TOWN_KINDS = new Set(['place:city', 'place:town', 'place:suburb', 'place:village', 'place:hamlet', 'place:locality', 'place:neighbourhood', 'place:borough']);
+
+/** A word of the query that names a town or suburb ("mackay" in "queensland xray mackay"): the most important place with that exact name, preferring one whose state or city is also typed. */
+function findTown(db: DatabaseSync, toks: string[]): { i: number; row: any } | null {
+  const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT 80');
+  for (let i = toks.length - 1; i >= 1; i--) {
+    let rows: any[] = [];
+    try { rows = stmt.all(`"${toks[i]}"`) as any[]; } catch { rows = []; }
+    const towns = rows.filter((r) => TOWN_KINDS.has(r.kind) && tokens(r.name).join(' ') === toks[i]);
+    if (!towns.length) continue;
+    const others = toks.filter((_, j) => j !== i);
+    const fit = (r: any) => { const t = `${r.state} ${r.city} ${r.locality}`.toLowerCase(); return others.filter((o) => t.includes(o)).length; };
+    return { i, row: towns.reduce((b, r) => (fit(r) > fit(b) ? r : b)) };
+  }
+  return null;
+}
+
+/**
+ * Text search. When nothing matches ALL the words and one of them is a town ("queensland xray mackay"), the town comes first and the
+ * rest of the words are searched nearest to that town, so a place word is never just dropped.
+ */
 export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
   const toks = tokens(q);
   if (!toks.length) return [];
+  const first = run(db, toks, near, limit);
+  if (first.full || toks.length < 2) return first.hits;
+  const town = findTown(db, toks);
+  if (!town) return first.hits;
+  const rest = toks.filter((_, j) => j !== town.i);
+  const sub = run(db, rest, { lat: town.row.lat, lon: town.row.lon }, limit).hits;
+  const withDist = (h: Hit): Hit => ({ ...h, distKm: near ? km(near.lat, near.lon, h.lat, h.lon) : undefined });
+  const townHit = withDist({ ...town.row, score: 99, quality: 99 });
+  return [townHit, ...sub.filter((h) => h.id !== town.row.id).map(withDist)].slice(0, limit);
+}
+
+function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, limit: number): { hits: Hit[]; full: boolean } {
+  // "full" = a match on every word (exact, prefix, or only the house number missing); the typo and drop-a-word fallbacks are not
   const attempts: string[] = [buildMatch(toks)];
-  if (toks.length > 1) attempts.push(buildMatch(toks, true));
+  const fullSet = new Set(attempts);
+  if (toks.length > 1) { attempts.push(buildMatch(toks, true)); fullSet.add(buildMatch(toks, true)); }
   // cheap typo help: drop the last letter of long words (Circulr -> Circul*), then the last word altogether
   const trimmed = toks.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
   attempts.push(buildMatch(trimmed, true));
   if (toks.length > 2) attempts.push(buildMatch(toks.slice(0, -1), true));
   // no such house number: fall back to the street itself
   const noNum = toks.filter((t) => !/^\d+[a-z]?$/.test(t));
-  if (noNum.length && noNum.length < toks.length) attempts.push(buildMatch(noNum));
+  if (noNum.length && noNum.length < toks.length) { attempts.push(buildMatch(noNum)); fullSet.add(buildMatch(noNum)); }
 
   const stmt = db.prepare('SELECT p.* FROM fts JOIN places p ON p.id = fts.rowid WHERE fts MATCH ? ORDER BY fts.rowid LIMIT ' + CANDIDATES);
   let rows: any[] = [];
@@ -142,7 +177,7 @@ export function search(db: DatabaseSync, q: string, near?: Near | null, limit = 
     seen.add(key); out.push(h);
     if (out.length >= limit) break;
   }
-  return out;
+  return { hits: out, full: !!used && fullSet.has(used) };
 }
 
 /** Same shape as Photon's answer, so the app and Caddy path stay as they are. */

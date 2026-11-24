@@ -141,3 +141,36 @@ describe('typing a whole name', () => {
     expect(r).toEqual(['Sydney@-33.8688', 'Sydney@-27', 'Sydney Tower@-33.8704']);
   });
 });
+
+describe('a town word in the query', () => {
+  const mk = (list: Doc[]) => { const x = openDb(':memory:'); const b = new Builder(x); for (const y of list) b.add(y); b.finish(); return x; };
+  const home = { lat: -27.47, lon: 153.02 }; // Brisbane
+  const xrays = [
+    d_({ name: 'Queensland XRay', street: 'Logan Road', locality: 'Greenslopes', city: 'Brisbane', state: 'Queensland', imp: 0.001, lat: -27.51, lon: 153.05 }),
+    d_({ name: 'Queensland XRay', street: 'Clara Street', locality: 'Wynnum', city: 'Brisbane', state: 'Queensland', imp: 0.001, lat: -27.44, lon: 153.17 }),
+    d_({ name: 'Queensland XRay', street: 'Eastern Avenue', locality: 'Bilinga', state: 'Queensland', imp: 0.001, lat: -28.17, lon: 153.51 }),
+  ];
+  const mackay = d_({ name: 'Mackay', state: 'Queensland', imp: 0.5, kind: 'place:city', lat: -21.14, lon: 149.19 });
+  const mackayNsw = d_({ name: 'Mackay', state: 'New South Wales', imp: 0.9, kind: 'place:suburb', lat: -33.0, lon: 151.0 });
+  it('"queensland xray mackay" with no branch in Mackay: the town first, then the branches nearest to it', () => {
+    const r = search(mk([...xrays, mackay]), 'queensland xray mackay', home, 6);
+    expect(r[0].name).toBe('Mackay'); expect(r[0].state).toBe('Queensland');
+    expect(r.slice(1).map((h) => h.locality)).toEqual(['Wynnum', 'Greenslopes', 'Bilinga']); // nearest to Mackay first (all far, but ordered)
+    expect(r[0].distKm!).toBeGreaterThan(1000); // the distance is still from you, not from the town
+  });
+  it('picks the town whose state is also typed (Mackay in Queensland, not the more important one elsewhere)', () => {
+    expect(search(mk([...xrays, mackay, mackayNsw]), 'queensland xray mackay', home, 6)[0].state).toBe('Queensland');
+  });
+  it('a branch that is in the town wins and no extra town row is added', () => {
+    const branch = d_({ name: 'Queensland XRay', street: 'Victoria Street', locality: 'Mackay', city: 'Mackay', state: 'Queensland', imp: 0.0005, lat: -21.15, lon: 149.18 });
+    const r = search(mk([...xrays, mackay, branch]), 'queensland xray mackay', home, 6);
+    expect(r[0].street).toBe('Victoria Street'); expect(r.some((h) => h.name === 'Mackay')).toBe(false);
+  });
+  it('words that are not a town are still dropped as before (no town row)', () => {
+    const r = search(mk(xrays), 'queensland xray zzzville', home, 6);
+    expect(r.every((h) => h.name === 'Queensland XRay')).toBe(true);
+  });
+  it('a missing house number still falls back to the street without any town logic', () => {
+    expect(search(db, '999 george street')[0].street).toBe('George Street');
+  });
+});
