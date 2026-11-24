@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Local safety net (green-only rule): no push of branches unless typecheck and the full suite pass. Not tracked by git; see scripts/install-hooks.sh
+set -e
+cd "$(git rev-parse --show-toplevel)"
+npm run typecheck >/dev/null 2>&1 || { echo "pre-push: typecheck failed, push blocked"; exit 1; }
+out=$(npm test 2>&1) || { echo "$out" | tail -20; echo "pre-push: tests failed, push blocked"; exit 1; }
+echo "$out" | grep -Eq "[0-9]+ failed" && { echo "pre-push: failing tests, push blocked"; exit 1; }
+exit 0
