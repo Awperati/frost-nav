@@ -7,8 +7,9 @@ export const COSTING: Record<Mode, 'auto' | 'pedestrian'> = { drive: 'auto', wal
 export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   if (points.length < 2) throw new Error('a route needs at least two points');
   const req: Record<string, unknown> = {
-    // the destination of a numbered address carries its street name: the address point (a property centroid) can sit nearer a side street or a lane than the street it is on
-    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === points.length - 1 && p.street ? { street: p.street } : {}) })),
+    // A numbered address on foot: end on a street, not on the footpath or trail that happens to be nearer the property point (49 Bridge Road, Mackay: the Bluewater Trail is 22 m away, Bridge Road 34 m).
+    // Tried on a local Valhalla 3.5.1: this filter moves that walk end onto Bridge Road, and a "street" name on the location changes nothing, so no name is sent.
+    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === points.length - 1 && p.street && COSTING[mode] === 'pedestrian' ? { search_filter: { min_road_class: 'residential' } } : {}) })),
     costing: COSTING[mode],
     directions_options: { units: 'kilometers', language: lang },
   };
