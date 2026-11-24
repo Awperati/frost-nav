@@ -37,6 +37,7 @@ import { gpsPlan } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
+import { OFFLINE_NOTE, OFFLINE_SEARCH, isOffline, localMatches, quietWhileNavigating } from './src/core/offline';
 import { DeadReckoner, pointAlong } from './src/core/deadReckon';
 import { arrivalAhead, bannerText, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
@@ -89,12 +90,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(applyCorrection(p, corrRef.current)); };
   const slotTap = (slot: 'home' | 'work') => { const v = places[slot]; if (v) chooseDest(toPlace(v)); else startSaving(slot); };
   const [retry, setRetry] = useState<(() => void) | null>(null);
+  const [offline, setOffline] = useState(false);
   const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
   const searchFailed = useRef(false), mapFailed = useRef(false);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
     const f = describeFailure(e);
     if (f.signIn) { requireSignIn(); return; }
+    if (quietWhileNavigating(f, !!tracker.current)) { setOffline(true); return; } // mid-trip: the saved route keeps guiding; a small note, no message, no Retry (the reroute asks again by itself, slower each time)
     setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
   const { width, height } = useWindowDimensions();
@@ -192,7 +195,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       const id = searchSeq.current.next();
       searchPlaces(q, posRef.current)
         .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(withCorrections(r)); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
-        .catch((e) => { if (!searchSeq.current.isCurrent(id) || e instanceof RateLimitedError) return; searchFailed.current = true; fail(e); });
+        .catch((e) => { if (!searchSeq.current.isCurrent(id) || e instanceof RateLimitedError) return; searchFailed.current = true; if (isOffline(describeFailure(e))) { setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(q, places)); } else fail(e); }); // no connection: say so in one line, and Home, Work and recent places that match still show
     }, 350); // typing retries by itself
     return () => clearTimeout(t);
   }, [q]);
@@ -209,7 +212,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const tracker = useRef<RouteTracker | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
-  const gate = useRef(new RerouteGate());
+  const gate = useRef(new RerouteGate()), lastPromptAt = useRef(0); // when the voice last spoke a turn
   // With no GPS fix for a few seconds the arrow keeps going along the route at the last speed (core/deadReckon.ts), and eases back when fixes return.
   const dr = useRef(new DeadReckoner(0)), [drAlong, setDrAlong] = useState<number | null>(null);
   useEffect(() => { if (!route) return; const id = setInterval(() => { const a = dr.current.tick(Date.now()); setDrAlong((prev) => (prev === a ? prev : a)); }, 500); return () => clearInterval(id); }, [route]);
@@ -244,14 +247,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       const end = route.shape[route.shape.length - 1];
       say('Rerouting.', true);
       const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, dest ?? { lat: end[1], lon: end[0] }], mode)
-        .then((r) => { gate.current.done(Date.now(), true); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
+        .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
         .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();
       return;
     }
     if (p.next) {
-      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current, p.then);
-      if (pr) say(pr.text, pr.at === 'now');
+      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current, p.then, (Date.now() - lastPromptAt.current) / 1000);
+      if (pr) { lastPromptAt.current = Date.now(); say(pr.text, pr.at === 'now'); }
     }
   }, [pos]);
 
@@ -291,6 +294,12 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (notice.current.shouldSend(Date.now(), n.title + n.text)) tripService.show(n.title, n.text);
   }, [prog]);
   useEffect(() => tripService.onStop(() => endTripRef.current()), []);
+  // Offline mid-trip: every 20 s one quiet look at the server; when it answers the note goes and a waiting reroute may go at once.
+  useEffect(() => {
+    if (!offline || !route) return;
+    const id = setInterval(() => { checkSession().then((v) => { if (v === 'ok') { setOffline(false); gate.current.reset(); } else if (v === 'signin') requireSignIn(); }); }, 20000);
+    return () => clearInterval(id);
+  }, [offline, route]);
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const destPin = destinationMarker(route?.shape, dest);
@@ -312,7 +321,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <View style={s.root}>
-      <Map ref={mapRef} style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
+      <Map ref={mapRef} style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; if (tracker.current) setOffline(true); else setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={zoomNow} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={200} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(
@@ -392,6 +401,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM) : route.maneuvers[0].text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
+        {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {route && dest?.corrected && <Text style={s.sub}>{CORRECTION_TAG}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}

@@ -12,7 +12,9 @@ export function promptDistances(speedMs: number): { far: number; near: number; n
 export const closeGapM = (speedMs: number) => (speedMs > 6 ? 150 : 40);
 /** Our own wording of the turn without Valhalla's own ". Then ..." tail and the full stop. */
 const bare = (s: string) => s.replace(/[.!]?\s*Then\b.*$/i, '').replace(/[.!]\s*$/, '');
-export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: Set<string>, then?: { m: Maneuver; gapM: number } | null): Prompt | null {
+/** A "far" or "near" prompt waits until this long after the last thing said, so two sentences are never on top of each other (a "now" prompt never waits). */
+export const MIN_PROMPT_GAP_S = 4;
+export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: Set<string>, then?: { m: Maneuver; gapM: number } | null, sinceLastS?: number): Prompt | null {
   const d = promptDistances(speedMs);
   const close = !!then && then.gapM <= closeGapM(speedMs);
   // two turns close together are called as one: "Turn left, then turn right"; the second turn's own far prompt is then not needed
@@ -20,6 +22,7 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
   const key = (a: string) => `${m.shapeStart}:${a}`;
   const at = distToM <= d.now ? 'now' : distToM <= d.near ? 'near' : distToM <= d.far ? 'far' : null;
   if (!at || said.has(key(at))) return null;
+  if (at !== 'now' && sinceLastS !== undefined && sinceLastS < MIN_PROMPT_GAP_S) return null; // too soon after the last one: it is asked again on a later fix, nothing is marked said
   // turns are called in route order: once a later turn has had its "near" or "now", this one is behind you (GPS error near a corner can flip the next turn back for a fix)
   for (const k of said) { const [ss, band] = k.split(':'); if (Number(ss) > m.shapeStart && (band === 'near' || band === 'now')) return null; }
   // GPS error can push the distance back out of a band it already left ("now" then "near" again): the later prompts count as the earlier ones said
