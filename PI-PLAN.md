@@ -1,9 +1,9 @@
 # Frost Nav on the Pi: plan, deploy, rollback
 
-Status: written, NOT deployed. Deploy only after Top Dog says go.
+Status: DEPLOYED on the Pi (Nov 2026). Public name nav.frosttechnology.com.au via the Debian Server tunnel to 127.0.0.1:8799.
 
 ## What runs
-Four containers in one compose project `frost-nav`, files under `/mnt/TOURO_S/frost-nav` (nothing on the SD card).
+Five containers in one compose project `frost-nav`, files under `/mnt/TOURO_S/frost-nav`. Only the auth database lives on the SD card (`/home/henwy/frost-nav-auth`, mode 700). The Pi kernel has no memory cgroup, so the limits below are not enforced.
 
 | Container | Job | Memory limit | Reachable from |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Four containers in one compose project `frost-nav`, files under `/mnt/TOURO_S/fr
 | auth | login: password + TOTP, 30-day tokens | 128 MB | Docker network only |
 | valhalla | routing (serves tiles built on the PC) | 1200 MB | Docker network only |
 | martin | map tiles from one MBTiles file | 256 MB | Docker network only |
+| geocoder | address and place search, own SQLite FTS5 file `/mnt/TOURO_S/frost-nav/geocoder/geocode.db` (1.1 GB, built on the PC from the OSM data by `server/geocoder/src/build.ts`; replaces Photon) | 256 MB | Docker network only |
 
 Public path: Cloudflare hostname `nav.frosttechnology.com.au` -> tunnel "Debian Server" -> `http://localhost:8799` (Top Dog adds it in the dashboard).
 `/auth/*` is open by design (it needs password + code). `/route` and `/tiles/*` need `Authorization: Bearer <token>`.
@@ -41,7 +42,7 @@ The custom service is about 150 lines on proven parts: argon2id (`@node-rs/argon
    ```
 4. Enrol the owner (he does this himself; nobody else sees the password or the QR):
    ```
-   ssh -t henwy@pihost 'cd /mnt/TOURO_S/frost-nav/app && docker compose exec auth node src/cli.ts enroll'
+   ssh -t henwy@pihost 'cd /mnt/TOURO_S/frost-nav/app && docker compose exec auth node src/cli.ts enroll --show-secret'
    ```
    He types a username and password (hidden), scans the QR with his authenticator app, types one code. The TOTP seed goes only into `auth/auth.db`.
 5. Test from the Pi with curl (no key = 401, then log in with his own details).
