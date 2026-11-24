@@ -27,6 +27,8 @@ import { cameraBearing, compassFollow, compassReading, followPadding, smoothHead
 import { formatTrip } from './src/core/arrival';
 import { arrowHeading, remainingLine } from './src/core/puck';
 import { gpsPlan } from './src/core/gps';
+import { NoticeThrottle, noticeText } from './src/core/tripNotice';
+import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
 import { nextPrompt } from './src/core/guidance';
 import { loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, voiceLabel } from './src/core/a11y';
@@ -228,7 +230,24 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const kmh = Math.round(speed.current * 3.6);
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
+  const endTripRef = useRef<() => void>(() => {});
   const endTrip = () => { tripStart.current = null; clearTrip(); tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); tripEnded(); };
+  endTripRef.current = endTrip;
+
+  // While a trip is on, a foreground service keeps the GPS fixes coming with the screen off, and shows the next turn with a Stop button. It ends with the trip (End, arrival) and with the app.
+  const notice = useRef(new NoticeThrottle());
+  useEffect(() => {
+    if (!route) { tripService.stop(); notice.current.reset(); return; }
+    let cancelled = false;
+    askNotificationPermission().finally(() => { if (cancelled) return; const n = noticeText(dest?.label ?? route.target?.label, route.maneuvers[0] ?? null, null); notice.current.shouldSend(Date.now(), n.title + n.text); tripService.show(n.title, n.text); });
+    return () => { cancelled = true; };
+  }, [route]);
+  useEffect(() => {
+    if (!route || !prog || prog.state === 'arrived') return;
+    const n = noticeText(dest?.label ?? route.target?.label, prog.next, prog.distToNextM);
+    if (notice.current.shouldSend(Date.now(), n.title + n.text)) tripService.show(n.title, n.text);
+  }, [prog]);
+  useEffect(() => tripService.onStop(() => endTripRef.current()), []);
 
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;

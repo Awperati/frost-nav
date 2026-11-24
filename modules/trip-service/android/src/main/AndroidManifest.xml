@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- A trip keeps getting GPS fixes with the screen off: a foreground service of type location, with a small ongoing notification. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application>
+    <service
+      android:name=".TripService"
+      android:exported="false"
+      android:foregroundServiceType="location"
+      android:stopWithTask="true" />
+  </application>
+</manifest>
