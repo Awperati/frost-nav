@@ -82,3 +82,33 @@ describe('a loop that comes back to where it started', () => {
     for (let seed = 1; seed <= 8; seed++) { const res = runApp(loop, 'run', makeTrace(loop, { speed: 3.3, noiseM: 8, seed })); expect(res.falseOff).toBe(0); expect(res.arrived!.truthS).toBeGreaterThan(loop.total - 60); }
   });
 });
+
+describe('a phone that reports every 3-5 s (battery saver, weak signal)', () => {
+  for (const everyS of [3, 5]) {
+    it(`a drive with a fix every ${everyS} s: no false off route, prompts once, arrives`, () => {
+      for (const noiseM of [3, 9]) {
+        const { res } = drive(mater, { speed: 14, noiseM, everyS, seed: 2 + noiseM });
+        expect(res.falseOff, `noise ${noiseM}`).toBe(0); arrivedAtEnd(res, 70);
+        const keys = res.spoken.map((s) => `${s.maneuverIdx}:${s.at}`); expect(new Set(keys).size).toBe(keys.length);
+      }
+    });
+    it(`every real turn is still called with a fix every ${everyS} s`, () => {
+      const { res } = drive(mater, { speed: 14, noiseM: 4, everyS, seed: 3 }); const called = new Set(res.spoken.map((s) => s.maneuverIdx));
+      // two turns less than a fix apart (70 m at 5 s) are passed in one hop: the second cannot be called any more, so only turns with room before them count
+      const ms = mater.route.maneuvers; const gap = (i: number) => mater.cum[ms[i].shapeStart] - mater.cum[ms[i - 1].shapeStart];
+      for (const [i, m] of ms.entries()) if (m.type !== 1 && mater.cum[m.shapeStart] > 120 && i < ms.length - 1 && gap(i) > 80) expect(called.has(i), `turn ${i} ${m.text}`).toBe(true);
+    });
+    it(`the other routes and the loop on foot, a fix every ${everyS} s`, () => {
+      for (const [line, speed] of [[airport, 16], [short, 8]] as const) { const { res } = drive(line, { speed, noiseM: 6, everyS, seed: 9 }); expect(res.falseOff).toBe(0); arrivedAtEnd(res, 70); }
+      const res = runApp(loop, 'walk', makeTrace(loop, { speed: 1.4, noiseM: 6, everyS, seed: 4 })); expect(res.falseOff).toBe(0); expect(res.arrived!.truthS).toBeGreaterThan(loop.total - 80);
+    });
+    it(`a wrong turn still reroutes (fix every ${everyS} s), and a tunnel is not off route`, () => {
+      const w = drive(mater, { speed: 14, noiseM: 5, everyS, wrongTurn: { atM: 1500, lengthM: 900 }, seed: 7 });
+      expect(w.res.reroutes).toHaveLength(1); expect((w.res.reroutes[0].t - leftAt(w.trace, 1500)) / 1000).toBeLessThan(25); expect(w.res.reroutes[0].awayM).toBeLessThan(350);
+      const u = drive(mater, { speed: 14, noiseM: 5, everyS, uTurn: { atM: 2000, backM: 500 }, seed: 8 });
+      expect(u.res.reroutes).toHaveLength(1);
+      const t = drive(mater, { speed: 14, noiseM: 5, everyS, dropouts: [{ fromM: 1500, toM: 1950 }], seed: 5 });
+      expect(t.res.falseOff).toBe(0); arrivedAtEnd(t.res, 70);
+    });
+  }
+});

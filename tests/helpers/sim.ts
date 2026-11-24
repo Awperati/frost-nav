@@ -41,6 +41,7 @@ export interface TraceOpts {
   dropouts?: { fromM: number; toM: number }[];   // no fixes while truth is in this stretch (tunnel)
   wrongTurn?: { atM: number; lengthM: number };  // leave the route sideways here and carry on in a straight line
   uTurn?: { atM: number; backM: number };        // turn round here and go back along the route
+  everyS?: number;            // the phone reports only every Nth second (battery saver); the car still moves every second
   seed?: number;
 }
 /** One fix per second. Stops when the route is finished or after the wrong turn / U-turn has gone on long enough. */
@@ -69,8 +70,9 @@ export function makeTrace(line: Line, o: TraceOpts): Fix[] {
     }
     t++;
     const inDrop = (o.dropouts ?? []).some((d) => s >= d.fromM && s <= d.toM);
-    if (!inDrop) out.push(fixFor(t, truth, v, s, o, rand, out.length));
-    if (mode === 'route' && s >= line.total + 5) break;
+    const report = !o.everyS || t % o.everyS === 0;
+    if (!inDrop && report) out.push(fixFor(t, truth, v, s, o, rand, out.length));
+    if (mode === 'route' && s >= line.total + 5) { for (let k = 1; k <= 20; k++) if (!o.everyS || (t + k) % o.everyS === 0) out.push(fixFor(t + k, line.at(line.total), 0, line.total, o, rand, out.length)); break; } // parked at the end, the phone keeps reporting
   }
   return out;
 }
