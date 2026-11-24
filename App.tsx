@@ -273,7 +273,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={FOLLOW.zoom[mode]} />
       </Map>
 
-      <View style={s.top}>
+      <View style={[s.top, { maxHeight: Math.max(140, height - bottomH - 48 - 12) }]}>
+        <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && (
           <>
             <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" />
@@ -329,6 +330,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
+        </ScrollView>
       </View>
 
       {mode === 'drive' && navigating && (
@@ -347,7 +349,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={s.bottom} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, { maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+        <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating ? (
           <View style={s.row}>
             <Pressable onPress={endTrip} accessibilityRole="button" accessibilityLabel="End trip" style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
@@ -378,6 +381,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
           </>
         )}
+        </ScrollView>
         <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>
       </View>
     </View>
