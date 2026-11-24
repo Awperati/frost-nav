@@ -2,20 +2,20 @@
 // What is kept is small: the mode and where to. The route is planned again from where you are now (after a kill you are somewhere along the way, not at the start).
 import type { Mode, Place } from './intents';
 
-export interface TripPoint { lat: number; lon: number; label?: string }
+export interface TripPoint { lat: number; lon: number; label?: string; street?: string }
 export interface TripRecord { v: 1; mode: Mode; dest: TripPoint; savedAt: number }
 
 /** An offer older than this is not made: you are not still on that trip. */
 export const TRIP_MAX_AGE_MS = 6 * 3600_000;
 const MODES: Mode[] = ['drive', 'walk', 'run'];
-const point = (p: Place | TripPoint): TripPoint => ({ lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6, ...(p.label ? { label: p.label.slice(0, 80) } : {}) });
+const point = (p: Place | TripPoint): TripPoint => ({ lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6, ...(p.label ? { label: p.label.slice(0, 80) } : {}), ...(p.street ? { street: p.street.slice(0, 80) } : {}) });
 
 export function makeTrip(mode: Mode, dest: Place, now: number): TripRecord {
   return { v: 1, mode, dest: point(dest), savedAt: now };
 }
 export const serializeTrip = (t: TripRecord): string => JSON.stringify(t);
 
-const okPoint = (p: any): p is TripPoint => !!p && typeof p.lat === 'number' && typeof p.lon === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.label === undefined || typeof p.label === 'string');
+const okPoint = (p: any): p is TripPoint => !!p && typeof p.lat === 'number' && typeof p.lon === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.label === undefined || typeof p.label === 'string') && (p.street === undefined || typeof p.street === 'string');
 /** The saved trip, or null when there is none, it is broken, from the future, or too old. Never throws. */
 export function parseTrip(raw: string | null | undefined, now: number): TripRecord | null {
   if (!raw) return null;

@@ -1,6 +1,7 @@
 // Parses what other apps hand us: geo:, google.navigation: and shared text. No network, no Google data.
 export type Mode = 'drive' | 'walk' | 'run';
-export interface Place { lat: number; lon: number; label?: string }
+/** street = the street a house address is on ("Bridge Road"). Set for numbered addresses only: the route end is matched to that street, not to whichever road is nearest the property point. */
+export interface Place { lat: number; lon: number; label?: string; street?: string }
 export interface NavRequest { dest?: Place; query?: string; mode: Mode }
 
 const num = (s: string) => (s !== '' && Number.isFinite(Number(s)) ? Number(s) : NaN);

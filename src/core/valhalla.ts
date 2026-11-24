@@ -7,7 +7,8 @@ export const COSTING: Record<Mode, 'auto' | 'pedestrian'> = { drive: 'auto', wal
 export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   if (points.length < 2) throw new Error('a route needs at least two points');
   const req: Record<string, unknown> = {
-    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through' })),
+    // the destination of a numbered address carries its street name: the address point (a property centroid) can sit nearer a side street or a lane than the street it is on
+    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === points.length - 1 && p.street ? { street: p.street } : {}) })),
     costing: COSTING[mode],
     directions_options: { units: 'kilometers', language: lang },
   };
