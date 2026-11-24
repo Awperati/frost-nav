@@ -80,7 +80,7 @@ describe('numbers stay out from under the panels', () => {
   });
   it('the screen asks the map where each label is, and the panels report their size', () => {
     const comp = readFileSync('src/HouseNumbers.tsx', 'utf8'), app = readFileSync('App.tsx', 'utf8').split('\r\n').join('\n');
-    expect(comp).toContain('mapRef.current!.project([l.lon, l.lat])'); expect(comp).toContain('inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx)'); expect(comp).toContain('(clear ?? labels).map(');
-    expect(app).toContain('<Map ref={mapRef}'); expect(app).toContain('setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))'); expect(app).toContain('mapRef={mapRef} topPx={topH} bottomPx={bottomH}');
+    expect(comp).toContain('mapRef.current!.project([l.lon, l.lat])'); expect(comp).toContain('inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx, 10, leftPx)'); expect(comp).toContain('(clear ?? labels).map(');
+    expect(app).toContain('<Map ref={mapRef}'); expect(app).toContain('setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))'); expect(app).toContain('mapRef={mapRef} topPx={land ? 28 : topH} bottomPx={land ? 0 : bottomH} leftPx={mapLeft}');
   });
 });

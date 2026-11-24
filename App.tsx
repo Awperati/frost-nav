@@ -28,7 +28,7 @@ import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failu
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
 import { parseIncoming, type Mode, type Place } from './src/core/intents';
-import { cameraBearing, compassReading, fitZoom, followPadding, speedSignSide } from './src/core/camera';
+import { cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip } from './src/core/arrival';
@@ -101,6 +101,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
   const { width, height } = useWindowDimensions();
+  // Turned sideways the route text and the buttons stack in one column on the left and the map keeps the rest (portrait is exactly as before).
+  const land = isLandscape(width, height), colW = landscapeColumn(width), mapLeft = land ? landscapeLeft(width) : 0;
   const [mode, setMode] = useState<Mode>('drive');
   const [pos, setPos] = useState<Place | null>(null);
   const [heading, setHeading] = useState(0);
@@ -304,7 +306,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Only the part of the route still ahead is drawn: from your snapped position to the end (a new route starts whole).
   const destPin = destinationMarker(route?.shape, dest);
   const zoomBase = cameraZoom(FOLLOW.zoom[mode], dest?.street && prog ? prog.remainingM : null); // close to a numbered address the camera comes in far enough to show house numbers
-  const zoomNow = fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, topH, bottomH); // within 200 m the camera backs off just enough to keep the pin in view
+  const zoomNow = fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, land ? 28 : topH, land ? 0 : bottomH); // within 200 m the camera backs off just enough to keep the pin in view
   const ahead = route ? (prog && tracker.current ? remainingLine(route.shape, tracker.current.cum, prog.alongM, prog.snapped) : route.shape) : null;
   // The speed sign steps aside (to the left, or fades) when the destination pin comes up under it.
   const [pinPx, setPinPx] = useState<{ x: number; y: number } | null>(null);
@@ -314,7 +316,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     mapRef.current.project([destPin.lon, destPin.lat]).then((p) => { if (!dead) setPinPx({ x: p[0], y: p[1] }); }, () => { if (!dead) setPinPx(null); });
     return () => { dead = true; };
   }, [shown?.lat, shown?.lon, destPin?.lat, destPin?.lon, zoomNow, heading, mode, navigating]);
-  const signSide = speedSignSide(pinPx, width, height, bottomH);
+  const signSide = speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft);
+  const signBottom = land ? 16 : bottomH + 16;
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
     : { type: 'FeatureCollection' as const, features: [] };
@@ -322,7 +325,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   return (
     <View style={s.root}>
       <Map ref={mapRef} style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { mapFailed.current = true; if (tracker.current) setOffline(true); else setMsg('The map could not load. Check your connection.'); verifyLogin(true); }} onDidFinishRenderingMapFully={() => { if (mapFailed.current) { mapFailed.current = false; setMsg(''); } }}>
-        {shown && <Camera center={[shown.lon, shown.lat]} zoom={zoomNow} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height)} duration={200} easing="linear" />}
+        {shown && <Camera center={[shown.lon, shown.lat]} zoom={zoomNow} pitch={FOLLOW.pitch} bearing={cameraBearing(heading, northUp)} padding={followPadding(height, width)} duration={200} easing="linear" />}
         {/* Route layers and the arrow are always mounted, in this order, so the arrow is always drawn above the route line. */}
         {(
           <GeoJSONSource id="route" data={line}>
@@ -339,11 +342,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
           </Marker>
         )}
-        <HouseNumbers center={shown} zoom={zoomNow} bearing={cameraBearing(heading, northUp)} width={width} height={height} mapRef={mapRef} topPx={topH} bottomPx={bottomH} />
+        <HouseNumbers center={shown} zoom={zoomNow} bearing={cameraBearing(heading, northUp)} width={width} height={height} mapRef={mapRef} topPx={land ? 28 : topH} bottomPx={land ? 0 : bottomH} leftPx={mapLeft} />
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, { maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - bottomH - 24) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && (
           <>
@@ -409,13 +412,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       </View>
 
       {compassMsg && (
-        <View style={[s.compassNote, { bottom: bottomH + 16 }]} accessible accessibilityLiveRegion="polite" accessibilityLabel={compassMsg}>
+        <View style={[s.compassNote, { bottom: signBottom }, land && { left: mapLeft }]} accessible accessibilityLiveRegion="polite" accessibilityLabel={compassMsg}>
           <Text style={s.compassNoteText}>{compassMsg}</Text>
         </View>
       )}
 
       {mode === 'drive' && navigating && (
-        <View style={[s.limit, over && s.limitOver, { bottom: bottomH + 16 }, signSide === 'left' ? { left: space.pad } : { right: space.pad }, signSide === 'faded' && { opacity: 0.35 }]} pointerEvents={signSide === 'faded' ? 'none' : 'auto'} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
+        <View style={[s.limit, over && s.limitOver, { bottom: signBottom }, signSide === 'left' ? { left: space.pad + mapLeft } : { right: space.pad }, signSide === 'faded' && { opacity: 0.35 }]} pointerEvents={signSide === 'faded' ? 'none' : 'auto'} accessible accessibilityLabel={speedSignLabel(lim ?? null, kmh, over)}>
           <Text style={s.limitNum} maxFontSizeMultiplier={1.2}>{lim ?? '--'}</Text>
           <Text style={[s.limitSub, over && s.limitSubOver]} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{kmh} km/h</Text>
         </View>
@@ -431,7 +434,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={[s.bottom, { maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, land ? { bottom: 12, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating && !!dest?.street && (
           <View style={{ gap: space.choiceGap }}>
@@ -496,7 +499,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.navy },
   map: { flex: 1 },
-  top: { position: 'absolute', top: 48, left: space.pad, right: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
+  top: { position: 'absolute', top: 48, left: space.pad, backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad },
   search: { backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.input, color: c.ice, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, marginBottom: 8, minHeight: TOUCH_MIN_DP },
   result: { paddingVertical: 8, borderTopColor: c.panel, borderTopWidth: 1, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
   resultRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
@@ -505,7 +508,7 @@ const s = StyleSheet.create({
   resultSub: { color: c.muted, fontSize: 13 },
   instr: { color: c.ice, fontSize: 20, fontWeight: '700' },
   sub: { color: c.muted, fontSize: 14, marginTop: 4 },
-  bottom: { position: 'absolute', bottom: 24, left: space.pad, right: space.pad, gap: space.choiceGap },
+  bottom: { position: 'absolute', bottom: 24, left: space.pad, gap: space.choiceGap },
   row: { flexDirection: 'row', gap: space.choiceGap, flexWrap: 'wrap' },
   chip: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 16, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
   chipOn: { backgroundColor: c.iceDeep },

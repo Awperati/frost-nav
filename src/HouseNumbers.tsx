@@ -7,7 +7,7 @@ import { fetchAddresses } from './api';
 import { c } from './theme';
 import { cellsFor, inFreeArea, missingCells, pickLabels, showsNumbers, viewBox, type Pt } from './core/houseLabels';
 
-export default function HouseNumbers({ center, zoom, bearing, width, height, mapRef, topPx, bottomPx }: { center: { lat: number; lon: number } | null; zoom: number; bearing: number; width: number; height: number; mapRef: React.RefObject<MapRef | null>; topPx: number; bottomPx: number }) {
+export default function HouseNumbers({ center, zoom, bearing, width, height, mapRef, topPx, bottomPx, leftPx = 0 }: { center: { lat: number; lon: number } | null; zoom: number; bearing: number; width: number; height: number; mapRef: React.RefObject<MapRef | null>; topPx: number; bottomPx: number; /** sideways: the column of panels on the left */ leftPx?: number }) {
   const on = !!center && showsNumbers(zoom);
   const have = useRef(new Map<string, Pt[]>()), failed = useRef(new Map<string, number>()), loading = useRef(new Set<string>());
   const [version, setVersion] = useState(0);
@@ -33,9 +33,9 @@ export default function HouseNumbers({ center, zoom, bearing, width, height, map
   useEffect(() => {
     if (!on || labels.length === 0) { setClear(null); return; }
     let gone = false;
-    Promise.all(labels.map((l) => mapRef.current!.project([l.lon, l.lat]))).then((px) => { if (!gone) setClear(labels.filter((_, i) => inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx))); }).catch(() => { if (!gone) setClear(null); }); // no answer from the map: show them all
+    Promise.all(labels.map((l) => mapRef.current!.project([l.lon, l.lat]))).then((px) => { if (!gone) setClear(labels.filter((_, i) => inFreeArea({ x: px[i][0], y: px[i][1] }, width, height, topPx, bottomPx, 10, leftPx))); }).catch(() => { if (!gone) setClear(null); }); // no answer from the map: show them all
     return () => { gone = true; };
-  }, [labels, topPx, bottomPx, width, height]);
+  }, [labels, topPx, bottomPx, leftPx, width, height]);
   if (!on) return null;
   return (
     <>

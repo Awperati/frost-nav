@@ -61,7 +61,7 @@ describe('the destination pin stays clear of the speed sign', () => {
   });
   it('is wired: the map is asked where the pin is, the sign moves or fades', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
-    expect(app).toContain('mapRef.current.project([destPin.lon, destPin.lat])'); expect(app).toContain("signSide === 'left'"); expect(app).toContain("signSide === 'faded'"); expect(app).toContain("signSide === 'left' ? { left: space.pad } : { right: space.pad }"); expect(app).not.toContain("limit: { position: 'absolute', right"); // one side only: both set would stretch the sign across the screen
+    expect(app).toContain('mapRef.current.project([destPin.lon, destPin.lat])'); expect(app).toContain("signSide === 'left'"); expect(app).toContain("signSide === 'faded'"); expect(app).toContain("signSide === 'left' ? { left: space.pad + mapLeft } : { right: space.pad }"); expect(app).not.toContain("limit: { position: 'absolute', right"); // one side only: both set would stretch the sign across the screen
   });
 });
 
@@ -88,7 +88,7 @@ describe('the camera keeps the destination pin on the map near the end', () => {
   });
   it('is wired in App from the pin, the bearing and the panel heights', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
-    expect(app).toContain('fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, topH, bottomH)');
+    expect(app).toContain('fitZoom(zoomBase, shown, destPin, cameraBearing(heading, northUp), width, height, land ? 28 : topH, land ? 0 : bottomH)');
   });
 });
 import { metresPerPixel, toPixels } from '../src/core/houseLabels';

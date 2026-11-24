@@ -19,17 +19,24 @@ export function usableHeading(prev: number, gps: number | null | undefined, spee
   return gps != null && gps >= 0 && (speedMs ?? 0) > 1 ? gps : prev;
 }
 /** Top padding (px) so the puck sits in the lower third: more room ahead of you. */
-export function followPadding(screenH: number): { top: number; bottom: number; left: number; right: number } {
+export function followPadding(screenH: number, screenW?: number): { top: number; bottom: number; left: number; right: number } {
+  if (screenW !== undefined && isLandscape(screenW, screenH)) return { top: Math.round(screenH * 0.3), bottom: 0, left: landscapeLeft(screenW), right: 0 }; // sideways: the panels are a column on the left, the puck sits in the middle of the free map
   return { top: Math.round(screenH * 0.45), bottom: 0, left: 0, right: 0 };
 }
+/** The phone is turned sideways. */
+export const isLandscape = (w: number, h: number) => w > h;
+/** Sideways, the route text and the buttons stack in one column this wide on the left. */
+export const landscapeColumn = (w: number) => Math.round(Math.min(w * 0.46, 420));
+/** The free map starts this far from the left edge when sideways (the column and its margins). */
+export const landscapeLeft = (w: number) => landscapeColumn(w) + 40;
 
 /** Which side the speed sign sits on so the destination pin is not drawn under it: the usual right side, the left when the pin is there, faded when both are in the way. The pin is at `pin` (screen dp, the point of the pin), its number tag stands above it. */
-export function speedSignSide(pin: { x: number; y: number } | null, wPx: number, hPx: number, bottomPx: number, pad = 20, size = 90, lift = 16): 'right' | 'left' | 'faded' {
+export function speedSignSide(pin: { x: number; y: number } | null, wPx: number, hPx: number, bottomPx: number, pad = 20, size = 90, lift = 16, leftPx = 0): 'right' | 'left' | 'faded' {
   if (!pin) return 'right';
   const top = hPx - bottomPx - lift - size, bottom = hPx - bottomPx - lift;
   const hit = (x0: number) => pin.x + 32 > x0 && pin.x - 32 < x0 + size && pin.y + 8 > top && pin.y - 64 < bottom;
   if (!hit(wPx - pad - size)) return 'right';
-  return hit(pad) ? 'faded' : 'left';
+  return hit(pad + leftPx) ? 'faded' : 'left';
 }
 
 /** Compass changes smaller than this (degrees) are sensor wobble and do not turn the map while you are standing still. */
@@ -67,10 +74,10 @@ export function fitZoom(zoom: number, you: { lat: number; lon: number } | null, 
   const dM = Math.hypot(o.x, o.y) * metresPerPixel(zoom, you.lat);
   if (dM >= FIT_WITHIN_M + FIT_FADE_M) return zoom;
   const w = Math.min(1, (FIT_WITHIN_M + FIT_FADE_M - dM) / FIT_FADE_M); // full strength within 200 m, fading to nothing by 300 m so the camera never jumps
-  const top = followPadding(hPx).top, puckY = top + (hPx - top) / 2;
+  const pd = followPadding(hPx, wPx), top = pd.top, puckY = top + (hPx - top) / 2;
   let s = 1;
   const cap = (room: number, off: number) => { if (off > 1e-6) s = Math.min(s, Math.max(room, 0) / off); };
-  cap(wPx / 2 - pad - PIN_TAG_PX / 2, Math.abs(o.x)); // the number tag is as wide as PIN_TAG_PX, centred on the pin
+  cap((wPx - pd.left) / 2 - pad - PIN_TAG_PX / 2, Math.abs(o.x)); // the number tag is as wide as PIN_TAG_PX, centred on the pin
   cap(puckY - PIN_TAG_PX - topPx - pad, -o.y); // above the puck
   cap(hPx - bottomPx - pad - puckY, o.y); // below it
   return s >= 1 ? zoom : Math.max(FIT_MIN_ZOOM, Math.min(zoom, zoom + w * Math.log2(Math.max(s, 1e-3))));
