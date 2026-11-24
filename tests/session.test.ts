@@ -17,3 +17,16 @@ describe('login outcomes', () => {
   it('server error', () => expect(loginMessage(loginOutcome(500, {}))).toContain('500'));
   it('200 without a token is an error', () => expect(loginOutcome(200, {}).kind).toBe('error'));
 });
+
+import { shouldCheckToken, tokenVerdict } from '../src/core/session';
+describe('tokenVerdict', () => {
+  it('204 and 200 are fine', () => { expect(tokenVerdict(204)).toBe('ok'); expect(tokenVerdict(200)).toBe('ok'); });
+  it('only 401 signs him out', () => expect(tokenVerdict(401)).toBe('signin'));
+  it('429, 5xx and no network prove nothing', () => { for (const s of [429, 500, 502, 404, null]) expect(tokenVerdict(s)).toBe('unknown'); });
+});
+describe('shouldCheckToken', () => {
+  it('checks the first time', () => expect(shouldCheckToken(null, 1000)).toBe(true));
+  it('not again within a minute', () => expect(shouldCheckToken(1000, 60_999)).toBe(false));
+  it('again after a minute', () => expect(shouldCheckToken(1000, 61_000)).toBe(true));
+  it('forced checks always go', () => expect(shouldCheckToken(1000, 1500, true)).toBe(true));
+});

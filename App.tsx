@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { initVoice, say, setMuted } from './src/voice';
@@ -11,7 +11,8 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { worthSearching, type SearchResult } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
-import { dropSession, loadSession, logout } from './src/auth';
+import { checkSession, dropSession, loadSession, logout } from './src/auth';
+import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
@@ -24,6 +25,18 @@ const MODES: Mode[] = ['drive', 'walk', 'run'];
 const LOOPS = [3000, 5000, 10000];
 
 function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
+  // Is the login still good? Checked on start, when the app returns to the front, and when the map fails to load (tile 401s never reach JS).
+  const lastCheck = useRef<number | null>(null);
+  const verifyLogin = (force = false) => {
+    if (!shouldCheckToken(lastCheck.current, Date.now(), force)) return;
+    lastCheck.current = Date.now();
+    checkSession().then((v) => { if (v === 'signin') dropSession().then(onLoggedOut); });
+  };
+  useEffect(() => {
+    verifyLogin();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') verifyLogin(); });
+    return () => sub.remove();
+  }, []);
   const [retry, setRetry] = useState<(() => void) | null>(null);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
@@ -152,7 +165,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <View style={s.root}>
-      <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false}>
+      <Map style={s.map} mapStyle={style} attribution={false} logo={false} compass={false} onDidFailLoadingMap={() => { setMsg('The map could not load. Check your connection.'); verifyLogin(true); }}>
         {shown && <Camera center={[shown.lon, shown.lat]} zoom={FOLLOW.zoom[mode]} pitch={FOLLOW.pitch} bearing={heading} padding={followPadding(height)} duration={400} easing="linear" />}
         {line && (
           <GeoJSONSource id="route" data={line}>

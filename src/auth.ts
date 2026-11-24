@@ -2,7 +2,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { TransformRequestManager } from '@maplibre/maplibre-react-native';
 import { config } from './config';
-import { isExpired, loginOutcome, parseSession, type LoginOutcome, type Session } from './core/session';
+import { isExpired, loginOutcome, parseSession, tokenVerdict, type LoginOutcome, type Session, type TokenVerdict } from './core/session';
 
 const KEY = 'frostnav.session';
 let current: Session | null = null;
@@ -45,4 +45,14 @@ export async function logout(): Promise<void> {
 export async function dropSession(): Promise<void> {
   current = null; applyMapHeader();
   await SecureStore.deleteItemAsync(KEY).catch(() => {});
+}
+
+/** Cheap check that the saved login is still accepted (the server may have revoked it). Never throws. */
+export async function checkSession(): Promise<TokenVerdict> {
+  if (!current) return 'unknown';
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+    const res = await fetch(`${config.auth}/verify`, { headers: authHeader(), signal: ctl.signal }).finally(() => clearTimeout(t));
+    return tokenVerdict(res.status);
+  } catch { return 'unknown'; }
 }

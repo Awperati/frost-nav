@@ -28,3 +28,15 @@ export function loginMessage(o: LoginOutcome): string {
     case 'error': return o.message;
   }
 }
+
+/** What the "is my login still good?" call (auth /verify) told us. Only a 401 means the login is gone. */
+export type TokenVerdict = 'ok' | 'signin' | 'unknown';
+export function tokenVerdict(status: number | null): TokenVerdict {
+  if (status === 204 || status === 200) return 'ok';
+  if (status === 401) return 'signin';
+  return 'unknown'; // 429, 5xx, no network: not proof of anything, so do not sign him out
+}
+/** Check on start and when the app comes back to the front, but not more than once a minute unless forced (map load failed). */
+export function shouldCheckToken(lastCheckMs: number | null, nowMs: number, force = false, minGapMs = 60_000): boolean {
+  return force || lastCheckMs === null || nowMs - lastCheckMs >= minGapMs;
+}

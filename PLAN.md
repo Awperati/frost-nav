@@ -24,3 +24,30 @@ Alternative: `react-native-tts` (has `setDucking`), but its React Native 0.88 su
 ## Other
 - No logged-in check from the build side: the owner's phone is the logged-in check.
 - Release: `bash scripts/release.sh <version>` builds and signs on the PC; `gh release create v<version> frost-nav.apk -R Awperati/frost-nav`.
+
+## Device test list (owner's phone, tick off)
+Install 0.1.1 (or the next build) through Obtainium first. Each item says what you should see.
+
+### Sea (tiles on the Pi)
+- [ ] Open the map near the coast (Sydney, Manly to Bondi). The sea is filled right up to the shore, a shade darker than the land. Zoom out to the whole coast: no empty "holes" past the coastline.
+- [ ] Pan fast along the coast. Tiles keep appearing, no long blank patches. (If many stay blank: tell me, the rate limit may be too tight.)
+
+### Voice and ducking
+- [ ] Start a route with the phone volume up. A prompt is spoken at about 400 m, 150 m and at the turn (driving). Walking: about 80 m, 40 m and at the turn.
+- [ ] Short distances sound right: a walker hears "80 metres", not "100 metres".
+- [ ] "Voice on" chip on the navigation screen: tap it, it says "Voice off" and nothing is spoken. Close the app, open it again: it is still off. Tap again: spoken prompts return.
+- [ ] Play music, then navigate. When a prompt is spoken, does the music get quieter for a moment and come back? If it plays over the music at full volume, or stops: tell me. That triggers the native audio-focus plan above.
+- [ ] A prompt that is late is cut off when the turn call comes (you hear the turn call, not a stale "In 400 metres").
+
+### Failure messages (flight mode)
+- [ ] Open the app signed in, switch on flight mode, search for a place: no crash, no blank screen. Pick a place or start a loop: one plain line "Cannot reach the server. Check your connection." and a Retry chip. Switch flight mode off, tap Retry: the route appears.
+- [ ] Start a route, then flight mode on, then leave the route on purpose: the old route stays on screen, one message, Retry works after flight mode off.
+- [ ] Sign-in gone: ask me to revoke your session on the Pi (`cli.ts revoke`). Return to the app: it should send you to the sign-in screen within a minute, before or soon after the map goes blank.
+- [ ] Sign out (Menu, Sign out) and sign in again with password and authenticator code: works, map and search come back.
+
+### Real drive
+- [ ] Drive a route of 5 km or more. The blue dot stays on the road, the camera follows at 45 degrees, the speed sign shows a limit and turns red when you are over it.
+- [ ] Take a wrong turn on purpose: after about 6 seconds off the route it says "Rerouting." once and shows a new route. No repeated "Rerouting." every few seconds. A short detour or a GPS wobble in a tunnel or between buildings does not reroute.
+- [ ] Arrive: "You have arrived." once, and the route clears.
+- [ ] Walk/run: same checks with mode Walk or Run; a reroute needs about 10 seconds off route.
+- [ ] A loop (3 km): it ends back where it started and does not say "arrived" at the start.
