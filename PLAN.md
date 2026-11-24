@@ -120,6 +120,4 @@ signature checks work there; the app itself does not. Later job: add x86_64 to d
 so the arrow, mock-GPS drive, arrival and flight-mode checks can run on the emulator. Until then the owner's phone covers them (device test list above).
 
 ## Search near you (geocoder)
-`geocode.db` has an R*Tree `geo` table (`addGeoIndex` in `server/geocoder/src/core.ts`; `node src/addgeo.ts <db>` adds it to an old file). With a position, the
-200 most important text matches are read as before, then matches within 5, 25 and 100 km are added (stops at 40 found), and the same ranking runs (exact name first,
-good matches nearest first). Skipped when fewer than 200 matches exist. An old db without `geo` still works. The index adds about 350 MB.
+With a position, the 200 most important text matches are read as before, then matches inside 10 km and 100 km of you are added (stops once 40 are found), and the same ranking runs (exact name first, good matches nearest first). Skipped when fewer than 200 matches exist, since nothing was cut off. It is a plain lat/lon filter on the places table, so geocode.db is unchanged. An R*Tree was built first (+350 MB) and was slower: its IN-subquery was rebuilt on every search (Pi warm worst 2.4 s against 0.1-0.4 s before).

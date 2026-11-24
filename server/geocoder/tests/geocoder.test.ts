@@ -97,22 +97,17 @@ describe('nearest first', () => {
     expect(search(d, 'coles', home, 5)[0].name).toBe('Coles Near');
     expect(search(d, 'coles', home, 5)).toHaveLength(5);
   });
-  it('"coles" from Bondi: 300 more important Coles far away do not hide the near ones (spatial index)', () => {
+  it('"coles" from Bondi: 300 more important Coles far away do not hide the near ones (nearby matches are added)', () => {
     const far = Array.from({ length: 300 }, (_, i) => d_({ name: 'Coles', city: `Far ${i}`, imp: 0.5 - i * 0.001, lat: -27.4 - i * 0.01, lon: 153.0 }));
     const d = mk([...far, d_({ name: 'Coles', city: 'Bondi Junction', imp: 0.00002, lat: -33.8915, lon: 151.2500 }), d_({ name: 'Coles', city: 'Newtown', imp: 0.00001, lat: -33.8975, lon: 151.1790 }), d_({ name: 'Coles', city: 'Parramatta', imp: 0.00001, lat: -33.8150, lon: 151.0011 })]);
     const r = search(d, 'coles', home, 5);
     expect(r.slice(0, 3).map((h) => h.city)).toEqual(['Bondi Junction', 'Newtown', 'Parramatta']);
     expect(r[0].distKm!).toBeLessThan(5);
   });
-  it('the radius grows: nothing within 5 km, found within 25 km', () => {
+  it('the radius grows: nothing within 10 km, found within 100 km', () => {
     const far = Array.from({ length: 250 }, (_, i) => d_({ name: 'Aldi', imp: 0.5 - i * 0.001, lat: -27.4 - i * 0.01, lon: 153.0 }));
     const d = mk([...far, d_({ name: 'Aldi', city: 'Mascot', imp: 0.00001, lat: -33.93, lon: 151.19 })]);
     expect(search(d, 'aldi', home, 3)[0].city).toBe('Mascot');
-  });
-  it('a database without the spatial index still searches (old file)', () => {
-    const d = mk([d_({ name: 'Coles Bondi', imp: 0.001, lat: -33.891, lon: 151.271 })]);
-    d.exec('DROP TABLE geo');
-    expect(search(d, 'coles', home)[0].name).toBe('Coles Bondi');
   });
   it('an exact-name match far away is still returned', () => {
     const d = mk([
