@@ -1,7 +1,7 @@
 // Login against the Frost Nav auth service. The 30-day token lives only in Android's encrypted store (expo-secure-store).
 import * as SecureStore from 'expo-secure-store';
 import { TransformRequestManager } from '@maplibre/maplibre-react-native';
-import { config } from './config';
+import { config, TEST_BACKEND, TEST_TOKEN } from './config';
 import { isExpired, loginOutcome, parseSession, tokenVerdict, type LoginOutcome, type Session, type TokenVerdict } from './core/session';
 
 const KEY = 'frostnav.session';
@@ -17,6 +17,7 @@ function applyMapHeader() {
 }
 
 export async function loadSession(): Promise<Session | null> {
+  if (TEST_BACKEND && TEST_TOKEN) { current = { token: TEST_TOKEN, expiresAt: Date.now() + 30 * 86_400_000 }; applyMapHeader(); return current; } // test build: signed in with the fixed test token, no account
   try { current = parseSession(await SecureStore.getItemAsync(KEY)); } catch { current = null; }
   if (isExpired(current, Date.now())) current = null;
   applyMapHeader();

@@ -4,7 +4,7 @@ const store = new Map<string, string>();
 const secure = vi.hoisted(() => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn(), deleteItemAsync: vi.fn() }));
 vi.mock('expo-secure-store', () => secure);
 vi.mock('@maplibre/maplibre-react-native', () => ({ TransformRequestManager: { addHeader: () => 'id', removeHeader: () => {} } }));
-vi.mock('../src/config', () => ({ config: { auth: 'http://x/auth', base: 'http://x' } }));
+vi.mock('../src/config', () => ({ config: { auth: 'http://x/auth', base: 'http://x' }, TEST_BACKEND: undefined, TEST_TOKEN: undefined }));
 import { LOGIN_TIMEOUT_MS, authHeader, checkSession, dropSession, loadSession, login } from '../src/auth';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
