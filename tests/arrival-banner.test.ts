@@ -40,7 +40,7 @@ describe('the banner says "arrived" only at the real arrival', () => {
   });
   it('is on the screen', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
-    expect(app).toContain('bannerText(prog.next, prog.distToNextM)'); expect(app).toContain('tripLine(prog.next, prog.distToNextM, prog.remainingM)');
+    expect(app).toContain('bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1])'); expect(app).toContain('tripLine(prog.next, prog.distToNextM, prog.remainingM)');
   });
 });
 

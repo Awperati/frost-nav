@@ -39,7 +39,7 @@ import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
 import { OFFLINE_NOTE, OFFLINE_SEARCH, isOffline, localMatches, quietWhileNavigating } from './src/core/offline';
 import { DeadReckoner, pointAlong } from './src/core/deadReckon';
-import { arrivalAhead, bannerText, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
+import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
 
@@ -253,7 +253,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       return;
     }
     if (p.next) {
-      const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current, p.then, (Date.now() - lastPromptAt.current) / 1000);
+      const since = (Date.now() - lastPromptAt.current) / 1000, pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current, p.then, since) ?? continuePrompt(p.next, p.distToNextM, said.current, since);
       if (pr) { lastPromptAt.current = Date.now(); say(pr.text, pr.at === 'now'); }
     }
   }, [pos]);
@@ -398,7 +398,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM) : route.maneuvers[0].text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}

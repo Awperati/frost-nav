@@ -101,5 +101,5 @@ describe('two spoken prompts are never on top of each other', () => {
     expect(nextPrompt(m, 62, 3, said, null, 5)).toEqual({ at: 'far', text: 'In 60 metres, turn left onto Gold Street.' });
     expect(nextPrompt(m, 10, 3, said, null, 1)).toEqual({ at: 'now', text: 'Turn left onto Gold Street.' });
   });
-  it('is wired: the app tells it how long since the last thing said', () => expect(readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n')).toContain('said.current, p.then, (Date.now() - lastPromptAt.current) / 1000)'));
+  it('is wired: the app tells it how long since the last thing said', () => expect(readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n')).toContain('said.current, p.then, since)'));
 });

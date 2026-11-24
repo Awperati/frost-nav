@@ -117,7 +117,7 @@ describe('turns close together are called as one, at every fix rate', () => {
   for (const everyS of [undefined, 3, 5]) {
     it(`fix every ${everyS ?? 1} s: each turn with room is heard, on its own or as the "then" of the one before`, () => {
       const { res } = drive(mater, { speed: 14, noiseM: 4, everyS, seed: 3 }); const ms = mater.route.maneuvers;
-      const heard = (j: number) => res.spoken.some((s) => s.maneuverIdx === j) || res.spoken.some((s) => s.maneuverIdx === j - 1 && s.text.includes(', then '));
+      const heard = (j: number): boolean => res.spoken.some((s) => s.maneuverIdx === j) || res.spoken.some((s) => s.maneuverIdx === j - 1 && s.text.includes(', then ')) || (ms[j].type === 27 && ms[j - 1].type === 26 && heard(j - 1)); // (the exit of a roundabout is in the words of its entry: "take the 3rd exit onto X")
       let pairs = 0;
       for (let j = 4; j < ms.length - 1; j++) {
         if (ms[j].type === 1 || mater.cum[ms[j].shapeStart] - mater.cum[ms[j - 1].shapeStart] < 30) continue; // a third turn 22 m after the second (1.5 s) cannot be told in advance

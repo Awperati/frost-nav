@@ -16,7 +16,7 @@ const bare = (s: string) => s.replace(/[.!]?\s*Then\b.*$/i, '').replace(/[.!]\s*
 export const MIN_PROMPT_GAP_S = 4;
 export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: Set<string>, then?: { m: Maneuver; gapM: number } | null, sinceLastS?: number): Prompt | null {
   const d = promptDistances(speedMs);
-  const close = !!then && then.gapM <= closeGapM(speedMs);
+  const close = !!then && then.gapM <= closeGapM(speedMs) && !(m.type === ENTER_ROUNDABOUT && then.m.type === EXIT_ROUNDABOUT); // (the enter text already says the exit and the street: no "then exit the roundabout")
   // two turns close together are called as one: "Turn left, then turn right"; the second turn's own far prompt is then not needed
   const text = close ? `${bare(m.verbal ?? m.text)}, then ${lower(bare(then!.m.verbal ?? then!.m.text))}` : (m.verbal ?? m.text);
   const key = (a: string) => `${m.shapeStart}:${a}`;
@@ -48,9 +48,23 @@ export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km`
 /** True when the next maneuver is the arrival and we are not there yet (the arrival card takes over at the real arrival). */
 export const arrivalAhead = (next: Pick<Maneuver, 'type'> | null | undefined, distM: number | null | undefined) => !!next && isArrive(next) && typeof distM === 'number';
 /** The big line of the banner: the maneuver's own words, except the arrival, which reads "Destination in X m" until the real arrival. */
-export const bannerText = (next: Pick<Maneuver, 'type' | 'text'>, distM: number | null | undefined) => (arrivalAhead(next, distM) ? `Destination in ${fmtDist(Math.max(10, distM as number))}` : next.text);
+export const ENTER_ROUNDABOUT = 26, EXIT_ROUNDABOUT = 27;
+/** Inside a roundabout the big line keeps the exit number: "Take the 3rd exit onto Victoria Street." (Valhalla's own exit text has no number). `before` is the maneuver just passed. */
+export function roundaboutExitText(exit: Pick<Maneuver, 'type' | 'text'>, before?: Pick<Maneuver, 'type' | 'text'> | null): string {
+  if (exit.type !== EXIT_ROUNDABOUT || !before || before.type !== ENTER_ROUNDABOUT) return exit.text;
+  const m = /take the (\d+(?:st|nd|rd|th)) exit(.*)$/i.exec(before.text); return m ? `Take the ${m[1]} exit${m[2]}` : exit.text;
+}
+export const bannerText = (next: Pick<Maneuver, 'type' | 'text'>, distM: number | null | undefined, before?: Pick<Maneuver, 'type' | 'text'> | null) => (arrivalAhead(next, distM) ? `Destination in ${fmtDist(Math.max(10, distM as number))}` : roundaboutExitText(next, before));
 /** The small line under it. */
 export const tripLine = (next: Pick<Maneuver, 'type'> | null, distM: number, remainingM: number) => `${arrivalAhead(next, distM) ? '' : `${fmtDist(distM)} to the next turn, `}${(remainingM / 1000).toFixed(1)} km left`;
+/** A straight stretch at least this long gets one "Continue for X kilometres" and then nothing until the "far" prompt of the next turn. */
+export const CONTINUE_MIN_M = 2000;
+export function continuePrompt(m: Maneuver, distToM: number, said: Set<string>, sinceLastS?: number): Prompt | null {
+  const key = `${m.shapeStart}:cont`;
+  if (distToM < CONTINUE_MIN_M || said.has(key) || (sinceLastS !== undefined && sinceLastS < MIN_PROMPT_GAP_S)) return null;
+  said.add(key);
+  return { at: 'far', text: `Continue for ${(Math.round(distToM / 100) / 10).toFixed(1).replace(/\.0$/, '')} kilometres` };
+}
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export function roundDist(m: number): string {
   if (m >= 1000) return `${(m / 1000).toFixed(1).replace(/\.0$/, '')} kilometres`;

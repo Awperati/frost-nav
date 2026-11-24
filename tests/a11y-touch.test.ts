@@ -24,7 +24,7 @@ describe('touch targets are at least 48 dp', () => {
 describe('the next turn is announced when it changes', () => {
   const app = src('App.tsx');
   it('the turn text and the message line are polite live regions', () => {
-    const lines = app.split('\n').filter((l) => l.includes('<Text style={s.instr}') && l.includes('prog?.next ? bannerText(prog.next, prog.distToNextM) : route.maneuvers[0].text'));
+    const lines = app.split('\n').filter((l) => l.includes('<Text style={s.instr}') && l.includes('prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text'));
     expect(lines).toHaveLength(1); expect(lines[0].match(/style=\{s\.instr\} accessibilityLiveRegion="polite"/g)).toHaveLength(2);
   });
   it('the distance line is a live region with a label that changes only between bands', () => {
