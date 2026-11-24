@@ -44,7 +44,7 @@ function drive(route: Route, kmh: number, seed: number): Fix[] {
     const hd = fuser.read(t).heading, prog = tracker.update(p, t, v + gauss(r) * 0.3, hd);
     const shown = prog.state === 'on' ? prog.snapped : p, base = cameraZoom(16.5, prog.remainingM);
     const z = fitZoom(base, shown, pin, hd, W, H, TOP, BOTTOM), o = toPixels(pin, shown, z, hd), top = followPadding(H).top, puckY = top + (H - top) / 2, X = W / 2 + o.x, Y = puckY + o.y;
-    const pinOk = X >= 8 && X <= W - 8 && Y - PIN_TAG_PX >= TOP && Y <= H - BOTTOM;
+    const pinOk = X - PIN_TAG_PX / 2 >= 8 && X + PIN_TAG_PX / 2 <= W - 8 && Y - PIN_TAG_PX >= TOP && Y <= H - BOTTOM;
     out.push({ s, state: prog.state, banner: prog.next ? bannerText(prog.next, prog.distToNextM) : '', trueToEndM: Math.max(0, total - s), arrivedAlongM: prog.state === 'arrived' ? s : null, heading: hd, routeBearing: course, pinOk, zoom: z });
     if (prog.state === 'arrived') break;
   }

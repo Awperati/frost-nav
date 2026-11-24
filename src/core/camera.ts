@@ -70,7 +70,7 @@ export function fitZoom(zoom: number, you: { lat: number; lon: number } | null, 
   const top = followPadding(hPx).top, puckY = top + (hPx - top) / 2;
   let s = 1;
   const cap = (room: number, off: number) => { if (off > 1e-6) s = Math.min(s, Math.max(room, 0) / off); };
-  cap(wPx / 2 - pad, Math.abs(o.x));
+  cap(wPx / 2 - pad - PIN_TAG_PX / 2, Math.abs(o.x)); // the number tag is as wide as PIN_TAG_PX, centred on the pin
   cap(puckY - PIN_TAG_PX - topPx - pad, -o.y); // above the puck
   cap(hPx - bottomPx - pad - puckY, o.y); // below it
   return s >= 1 ? zoom : Math.max(FIT_MIN_ZOOM, Math.min(zoom, zoom + w * Math.log2(Math.max(s, 1e-3))));

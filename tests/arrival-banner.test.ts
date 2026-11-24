@@ -77,7 +77,7 @@ describe('the camera keeps the destination pin on the map near the end', () => {
   });
   it('a pin 100 m to the side (north-up, east) would sit at the edge: the map zooms out until it is inside', () => {
     const z = fitZoom(Z, you, at(0, 100, 90), 0, W, H, TOP, BOTTOM); expect(z).toBeLessThan(Z); expect(z).toBeGreaterThanOrEqual(FIT_MIN_ZOOM);
-    const o = toPixelsAt(at(0, 100, 90), z); expect(Math.abs(o.x)).toBeLessThanOrEqual(W / 2 - 16 + 0.5);
+    const o = toPixelsAt(at(0, 100, 90), z); expect(Math.abs(o.x)).toBeLessThanOrEqual(W / 2 - 16 - 30 + 0.5);
   });
   it('the number tag above the pin also stays under the top panel', () => {
     const z = fitZoom(Z, you, at(0, 190, 0), 0, W, H, TOP + 200, BOTTOM); expect(z).toBeLessThan(Z);
