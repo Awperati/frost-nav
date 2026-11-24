@@ -21,5 +21,6 @@ export function nextPrompt(m: Maneuver, distToM: number, speedMs: number, said: 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export function roundDist(m: number): string {
   if (m >= 1000) return `${(m / 1000).toFixed(1).replace(/\.0$/, '')} kilometres`;
+  if (m < 200) return `${Math.max(10, Math.round(m / 10) * 10)} metres`; // a walker at 78 m hears "80", not "100"
   return `${Math.round(m / 50) * 50} metres`;
 }

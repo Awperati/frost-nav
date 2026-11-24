@@ -109,20 +109,20 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const p = t.update(pos);
     setProg(p);
     if (p.state === 'arrived') {
-      Speech.speak('You have arrived.', { language: 'en-AU' });
+      Speech.stop(); Speech.speak('You have arrived.', { language: 'en-AU' });
       tracker.current = null; setRoute(null); setDest(null); setPickup(null); setMsg('You have arrived');
       return;
     }
     if (p.state === 'off' && Date.now() - lastReroute.current > 8000) {
       lastReroute.current = Date.now();
       const end = route.shape[route.shape.length - 1];
-      Speech.speak('Rerouting.', { language: 'en-AU' });
+      Speech.stop(); Speech.speak('Rerouting.', { language: 'en-AU' });
       fetchRoute([pos, dest ?? { lat: end[1], lon: end[0] }], mode).then((r) => { said.current.clear(); setRoute(r); }).catch(fail);
       return;
     }
     if (p.next) {
       const pr = nextPrompt(p.next, p.distToNextM, speed.current, said.current);
-      if (pr) Speech.speak(pr.text, { language: 'en-AU' });
+      if (pr) { if (pr.at === 'now') Speech.stop(); /* drop a late earlier prompt so the turn call is heard on time */ Speech.speak(pr.text, { language: 'en-AU' }); }
     }
   }, [pos]);
 

@@ -73,5 +73,6 @@ describe('guidance', () => {
     expect(nextPrompt(m, 20, 25, said)?.at).toBe('now');
   });
   it('quiet when far away', () => expect(nextPrompt(m, 5000, 25, new Set())).toBeNull());
+  it('says short distances to the nearest ten', () => { expect(roundDist(78)).toBe('80 metres'); expect(roundDist(4)).toBe('10 metres'); expect(roundDist(196)).toBe('200 metres'); });
   it('rounds distances', () => { expect(roundDist(480)).toBe('500 metres'); expect(roundDist(1500)).toBe('1.5 kilometres'); expect(roundDist(2000)).toBe('2 kilometres'); });
 });
