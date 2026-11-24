@@ -2,6 +2,7 @@
 // geo:, google.navigation:, the Share sheet (text/plain) and our own frostnav:// link (the scheme itself is added by Expo).
 // It deliberately does NOT claim another app's own scheme (no waze://).
 const { withAndroidManifest } = require('expo/config-plugins');
+const { addConfigChanges } = require('./configChanges');
 
 const filter = (datas) => ({
   action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
@@ -16,6 +17,7 @@ module.exports = (config) =>
   withAndroidManifest(config, (cfg) => {
     const app = cfg.modResults.manifest.application[0];
     const main = app.activity.find((a) => a.$['android:name'] === '.MainActivity');
+    main.$['android:configChanges'] = addConfigChanges(main.$['android:configChanges']); // a font size change must not restart the app and drop the trip
     main['intent-filter'] = main['intent-filter'] || [];
     main['intent-filter'].push(
       filter([{ $: { 'android:scheme': 'geo' } }]),
