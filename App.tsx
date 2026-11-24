@@ -352,7 +352,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard ? 0 : bottomH - 18)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!navigating && !(land && arrivedCard) && ( // (sideways the arrival card has the column to itself)
           <>
