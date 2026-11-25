@@ -7,6 +7,9 @@ What's new in 0.1.14 (DRAFT, not released)
 - When you finish you get a summary card. Every run is saved on your phone only, nothing is sent anywhere.
 - My runs: your newest 30 runs keep their route. Older runs keep their numbers (date, distance, time, pace, calories) and still count in your Lifetime totals, longest run and fastest pace for each goal distance. Delete removes a run's route but not its numbers.
 - If the app is closed or killed in the middle of a run, you are asked to carry on, save what you ran, or drop it.
+  The time the app was closed is not counted, and neither is the distance you travelled while it was closed. A run you did not answer about is saved when you start the next one, not lost.
+- The chime now also plays with the screen off.
+- The route is kept in pieces: after a GPS jump or a pause of more than 15 minutes the line starts again instead of being drawn straight across the gap.
 - Screen reader: the slider can be stepped up and down, and the numbers are read as words.
 
 This is a new app file (it adds file storage and a sound). Obtainium installs it over 0.1.13 as usual. Arm64 phones only. Same signing key as 0.1.13.
