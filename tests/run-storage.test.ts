@@ -108,7 +108,7 @@ describe('the app was killed in the middle of a run', () => {
   it('a store that is busy at start does not drop a good checkpoint', async () => { const f = fakeKV({ [ACTIVE_KEY]: serializeActive(started().tr.snapshot(5)) }, [ACTIVE_KEY]); expect(await loadActiveFrom(f.kv, log)).toBeNull(); expect(f.dels).toEqual([]); expect(f.m.has(ACTIVE_KEY)).toBe(true); });
   it('App: checkpoints at the start, every 15 s, at each chime and is cleared at Finish; the offer has three buttons and is on screen before anything else', () => {
     const app = src('App.tsx'), ui = src('src/RunUi.tsx');
-    expect(app).toContain('setOffer(null); saveActiveRun(rt.snapshot(Date.now()));'); expect(app).toContain('if (++n % 15 === 0) { note(); if (rt) saveActiveRun(rt.snapshot(Date.now())); }'); expect(app).toContain('saveActiveRun(rt.snapshot(Date.now())); } // the chime');
+    expect(app).toContain('setOffer(null); saveActiveRun(rt.snapshot(Date.now()));'); expect(app).toContain('if (ev.length || due(lastCheckpoint.current, now)) { lastCheckpoint.current = now; saveActiveRun(rt.snapshot(now)); }');
     expect(app).toContain('setRunCard({ rec, saved }); clearActiveRun();'); expect(app).toContain('loadActiveRun().then((s) => setOffer((cur) => (runRef.current ? cur : s)))'); expect(app).toContain(': offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} />');
     for (const l of ['Carry on', 'Save it', 'Drop it']) expect(ui).toContain(`>${l}</Text>`);
   });

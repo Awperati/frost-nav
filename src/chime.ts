@@ -3,15 +3,28 @@ import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { say } from './voice';
 
 let player: AudioPlayer | null = null;
-export function chime() {
+/** Plays the chime; false when it could not (the voice line still comes). */
+export function chime(): boolean {
   try {
     if (!player) player = createAudioPlayer(require('../assets/chime.wav'));
     player.seekTo(0); player.play();
-  } catch { /* the voice line still comes */ }
+    return true;
+  } catch { return false; }
 }
-/** The chime, then the spoken line a moment later so they do not talk over each other. */
+/**
+ * The chime, then the spoken line(s) so they do not talk over each other.
+ * With the screen off React Native's timers stop, so the line is spoken when the sound ENDS (a native event, which still arrives);
+ * the timer is only the back-up. Spoken once, in order, the first line cutting in and the next ones waiting their turn.
+ */
 export function chimeAndSay(text: string | string[], afterMs = 1000) {
   const lines = Array.isArray(text) ? text : [text];
-  chime();
-  setTimeout(() => lines.forEach((l, i) => say(l, i === 0)), afterMs); // the first line cuts in, the next ones wait their turn
+  let spoken = false, sub: { remove(): void } | undefined;
+  const speak = () => { if (spoken) return; spoken = true; sub?.remove(); lines.forEach((l, i) => say(l, i === 0)); };
+  try {
+    if (!player) player = createAudioPlayer(require('../assets/chime.wav'));
+    sub = player.addListener('playbackStatusUpdate', (st) => { if (st.didJustFinish) speak(); });
+  } catch { /* no sound: the timer or the check below speaks */ }
+  const played = chime();
+  if (!played) speak();
+  else setTimeout(speak, afterMs + 1500);
 }

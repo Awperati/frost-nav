@@ -104,6 +104,10 @@ export function finishedFromSnapshot(s: RunSnapshot, weightKg: number | null, li
   return { rec, saved: rec.distM >= 50 };
 }
 
+/** The checkpoint and the notification are written from the GPS fixes (timers stop with the screen off), at most this often. */
+export const CHECKPOINT_MS = 15000;
+export const due = (lastAt: number, now: number, everyMs = CHECKPOINT_MS) => now - lastAt >= everyMs;
+
 // ---- words and numbers on the screen ----
 const p2 = (n: number) => String(n).padStart(2, '0');
 /** 5:42 for 342 s/km; "--:--" when unknown or absurd (slower than 30 min/km). */

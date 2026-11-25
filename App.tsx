@@ -43,7 +43,7 @@ import { SpeedFilter, type Fix } from './src/core/fixSpeed';
 import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
-import { DEFAULT_GOAL_M, RunTracker, eventLines, finishedFromSnapshot, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
+import { DEFAULT_GOAL_M, RunTracker, due, eventLines, finishedFromSnapshot, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
 import { MAX_RUNS, linesToString } from './src/core/runHistory';
 import { addRow, rowOf, type Row } from './src/core/runStats';
 import { clearActiveRun, deleteRun, loadActiveRun, loadRuns, loadWeight, saveActiveRun, saveRun, saveWeight } from './src/runStore';
@@ -148,10 +148,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [runPanel, setRunPanel] = useState<'none' | 'history' | 'weight'>('none');
   const [offer, setOffer] = useState<RunSnapshot | null>(null); // a run that was on when the app was killed
   useEffect(() => { loadRuns().then((p) => { setRuns(p.runs); setRows(p.rows); }); loadWeight().then(setWeight); loadActiveRun().then((s) => setOffer((cur) => (runRef.current ? cur : s))); }, []);
+  const lastCheckpoint = useRef(0), lastNote = useRef(0);
   const runFix = useRef<(rt: RunTracker, ev: RunEvent[]) => void>(() => {});
   runFix.current = (rt, ev) => {
-    if (ev.length) { chimeAndSay(eventLines(ev)); saveActiveRun(rt.snapshot(Date.now())); } // the chime, then the line for each event, in order
-    setRunSt(rt.stats(Date.now()));
+    const now = Date.now();
+    if (ev.length) chimeAndSay(eventLines(ev)); // the chime, then the line for each event, in order
+    if (ev.length || due(lastCheckpoint.current, now)) { lastCheckpoint.current = now; saveActiveRun(rt.snapshot(now)); } // from the fixes: timers stop with the screen off
+    if (due(lastNote.current, now)) { lastNote.current = now; const st = rt.stats(now); tripService.show('Frost Nav run', `${fmtKm(st.distM)} · ${fmtTime(st.elapsedS)}`); }
+    setRunSt(rt.stats(now));
     if (rt.pointCount !== runPoints.current) { runPoints.current = rt.pointCount; setRunLine(rt.segments.map((g) => g.slice())); }
   };
   const startRun = () => {
@@ -358,10 +362,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // A run keeps the same foreground service, so the GPS keeps coming with the screen off; the notice shows time and distance. The clock on the screen ticks every second.
   useEffect(() => {
     if (!running) { if (!route) tripService.stop(); return; }
-    let cancelled = false, n = 0;
-    const note = () => { const st = runRef.current?.stats(Date.now()); if (st) tripService.show('Frost Nav run', `${fmtKm(st.distM)} · ${fmtTime(st.elapsedS)}`); };
+    let cancelled = false;
+    const note = () => { const st = runRef.current?.stats(Date.now()); if (st) { lastNote.current = Date.now(); tripService.show('Frost Nav run', `${fmtKm(st.distM)} · ${fmtTime(st.elapsedS)}`); } };
     askNotificationPermission().finally(() => { if (!cancelled) note(); });
-    const id = setInterval(() => { const rt = runRef.current; if (rt) setRunSt(rt.stats(Date.now())); if (++n % 15 === 0) { note(); if (rt) saveActiveRun(rt.snapshot(Date.now())); } }, 1000);
+    const id = setInterval(() => { const rt = runRef.current; if (rt) setRunSt(rt.stats(Date.now())); }, 1000); // the clock on the screen only (timers stop with the screen off)
     return () => { cancelled = true; clearInterval(id); };
   }, [running]);
   // Offline mid-trip: every 20 s one quiet look at the server; when it answers the note goes and a waiting reroute may go at once.
