@@ -83,7 +83,7 @@ describe('the app was killed in the middle of a run', () => {
   function started() { const tr = new RunTracker(5000, 70, 10_000_000); let last = 0; for (let s = 0; s <= 770; s++) { tr.feed({ ...destination(START, 90, 3 * s), t: 10_000_000 + s * 1000, accuracy: 5 }); last = s; } return { tr, now: 10_000_000 + last * 1000 }; }
   it('the checkpoint is small (under 2 KB) and reads back whole', () => {
     const { tr, now } = started(), snap = tr.snapshot(now), raw = serializeActive(snap); expect(raw.length).toBeLessThan(2000);
-    const back = parseActive(raw)!; expect(back.goalM).toBe(5000); expect(back.startedAt).toBe(10_000_000); expect(back.savedAt).toBe(now); expect(back.turned).toBe(false); expect(Math.abs(back.dist - snap.dist)).toBeLessThan(1); expect(back.points.length).toBeGreaterThan(1); expect(back.last).toEqual(snap.last);
+    const back = parseActive(raw)!; expect(back.goalM).toBe(5000); expect(back.startedAt).toBe(10_000_000); expect(back.savedAt).toBe(now); expect(back.turned).toBe(false); expect(Math.abs(back.dist - snap.dist)).toBeLessThan(1); expect(back.segments.flat().length).toBeGreaterThan(1); expect(back.last).toEqual(snap.last);
   });
   it('after the kill: the run is offered; Carry on keeps the distance, joins the next fix on, and the turn chime still comes at 2.5 km', async () => {
     const { tr, now } = started(), f = fakeKV(); await saveActiveTo(f.kv, tr.snapshot(now));

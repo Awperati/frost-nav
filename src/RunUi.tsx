@@ -4,7 +4,7 @@ import { PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'reac
 import { c, radius, space } from './theme';
 import { TOUCH_MIN_DP } from './core/a11y';
 import { GOAL_MAX_M, GOAL_MIN_M, GOAL_PRESETS_M, GOAL_STEP_M, clampGoal, fmtGoal, fmtKcal, fmtKm, fmtPace, fmtTime, fracToGoal, goalToFrac, goalWords, kmSpoken, paceSpoken, parseWeight, phaseLabel, sliderLabel, timeSpoken, type RunRecord, type RunStats } from './core/run';
-import { fmtDate, lineFromString, totals } from './core/runHistory';
+import { fmtDate, linesFromString, totals } from './core/runHistory';
 import type { RunSnapshot } from './core/run';
 import { bestList, computeStats, olderRows, rowId, type Row, type Stats } from './core/runStats';
 
@@ -66,11 +66,16 @@ export function RunLive({ st, weighed }: { st: RunStats; weighed: boolean }) {
 
 /** A tiny sketch of the run: the saved line as dots in a small box (no map is needed). */
 export function Sketch({ line, size = 72 }: { line: string; size?: number }) {
-  const pts = lineFromString(line); if (pts.length < 2) return <View style={{ width: size, height: size }} />;
-  const xs = pts.map((p) => p[0] * Math.cos((pts[0][1] * Math.PI) / 180)), ys = pts.map((p) => p[1]);
+  const segs = linesFromString(line), flat = segs.flat(); if (flat.length < 2) return <View style={{ width: size, height: size }} />;
+  const c0 = Math.cos((flat[0][1] * Math.PI) / 180), xs = flat.map((p) => p[0] * c0), ys = flat.map((p) => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0, 1e-9), pad = 6, k = (size - pad * 2) / span;
-  const dots: React.ReactElement[] = []; let lx = -99, ly = -99;
-  pts.forEach((_, i) => { const x = pad + (xs[i] - x0) * k, y = size - pad - (ys[i] - y0) * k; if (Math.hypot(x - lx, y - ly) >= 2.5 || i === pts.length - 1) { dots.push(<View key={i} style={[s.dot, { left: x - 1.5, top: y - 1.5 }, i === 0 && s.dotStart]} />); lx = x; ly = y; } });
+  const px = (p: [number, number]) => ({ x: pad + (p[0] * c0 - x0) * k, y: size - pad - (p[1] - y0) * k });
+  const dots: React.ReactElement[] = []; let key = 0;
+  // each piece is drawn along its own points only: nothing joins one piece to the next
+  segs.forEach((g, gi) => g.forEach((p, i) => {
+    const b = px(p), a = i ? px(g[i - 1]) : b, n = i ? Math.min(40, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3)) : 1;
+    for (let j = 1; j <= n; j++) { const x = a.x + ((b.x - a.x) * j) / n, y = a.y + ((b.y - a.y) * j) / n; dots.push(<View key={key++} style={[s.dot, { left: x - 1.5, top: y - 1.5 }, gi === 0 && i === 0 && s.dotStart]} />); }
+  }));
   return <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">{dots}</View>;
 }
 

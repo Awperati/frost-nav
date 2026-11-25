@@ -44,7 +44,7 @@ import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
 import { DEFAULT_GOAL_M, RunTracker, eventLines, finishedFromSnapshot, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
-import { MAX_RUNS, lineToString } from './src/core/runHistory';
+import { MAX_RUNS, linesToString } from './src/core/runHistory';
 import { addRow, rowOf, type Row } from './src/core/runStats';
 import { clearActiveRun, deleteRun, loadActiveRun, loadRuns, loadWeight, saveActiveRun, saveRun, saveWeight } from './src/runStore';
 import { chimeAndSay } from './src/chime';
@@ -141,7 +141,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [runGoal, setRunGoal] = useState(DEFAULT_GOAL_M);
   const runRef = useRef<RunTracker | null>(null), runPoints = useRef(0);
   const [runSt, setRunSt] = useState<RunStats | null>(null), running = !!runSt;
-  const [runLine, setRunLine] = useState<[number, number][]>([]);
+  const [runLine, setRunLine] = useState<[number, number][][]>([]); // the route so far, in pieces (a new piece after a GPS jump or a long gap)
   const [runCard, setRunCard] = useState<{ rec: RunRecord; saved: boolean } | null>(null);
   const [runs, setRuns] = useState<RunRecord[]>([]), [rows, setRows] = useState<Row[]>([]); // the newest 30 in full, and a small summary row for every run ever (the lifetime stats)
   const [weight, setWeight] = useState<number | null>(null);
@@ -152,7 +152,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   runFix.current = (rt, ev) => {
     if (ev.length) { chimeAndSay(eventLines(ev)); saveActiveRun(rt.snapshot(Date.now())); } // the chime, then the line for each event, in order
     setRunSt(rt.stats(Date.now()));
-    if (rt.points.length !== runPoints.current) { runPoints.current = rt.points.length; setRunLine(rt.points.slice()); }
+    if (rt.pointCount !== runPoints.current) { runPoints.current = rt.pointCount; setRunLine(rt.segments.map((g) => g.slice())); }
   };
   const startRun = () => {
     if (runRef.current) return;
@@ -164,14 +164,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const listRun = (rec: RunRecord) => { saveRun(rec); setRuns((l) => [rec, ...l.filter((x) => x.id !== rec.id)].slice(0, MAX_RUNS)); setRows((r) => addRow(r, rowOf(rec))); };
   const finishRun = () => {
     const rt = runRef.current; if (!rt) return;
-    const rec = rt.summary(Date.now(), lineToString(rt.points)), saved = rec.distM >= 50; // under 50 m is not a run
+    const rec = rt.summary(Date.now(), linesToString(rt.segments)), saved = rec.distM >= 50; // under 50 m is not a run
     runRef.current = null; setRunSt(null); setRunCard({ rec, saved }); clearActiveRun();
     if (saved) listRun(rec);
   };
   // After a kill: carry on from the last checkpoint, keep what was run, or drop it.
-  const resumeRun = () => { if (!offer || runRef.current) return; const rt = RunTracker.restore(offer, weight, Date.now()); runRef.current = rt; runPoints.current = rt.points.length; setRunLine(rt.points.slice()); setOffer(null); setRunCard(null); setRunPanel('none'); runFix.current(rt, []); };
-  const persistOffer = (o: RunSnapshot) => { const pts = RunTracker.restore(o, weight).points, r = finishedFromSnapshot(o, weight, lineToString(pts)); setOffer(null); if (r.saved) listRun(r.rec); return { ...r, pts }; }; // the interrupted run, saved as it was at its last checkpoint
-  const saveOffer = () => { if (!offer) return; const r = persistOffer(offer); clearActiveRun(); setRunLine(r.pts.slice()); setRunCard({ rec: r.rec, saved: r.saved }); };
+  const resumeRun = () => { if (!offer || runRef.current) return; const rt = RunTracker.restore(offer, weight, Date.now()); runRef.current = rt; runPoints.current = rt.pointCount; setRunLine(rt.segments.map((g) => g.slice())); setOffer(null); setRunCard(null); setRunPanel('none'); runFix.current(rt, []); };
+  const persistOffer = (o: RunSnapshot) => { const r = finishedFromSnapshot(o, weight, linesToString(o.segments)); setOffer(null); if (r.saved) listRun(r.rec); return { ...r, segs: o.segments }; }; // the interrupted run, saved as it was at its last checkpoint
+  const saveOffer = () => { if (!offer) return; const r = persistOffer(offer); clearActiveRun(); setRunLine(r.segs.map((g) => g.slice())); setRunCard({ rec: r.rec, saved: r.saved }); };
   const discardOffer = () => { setOffer(null); clearActiveRun(); };
   const finishRunRef = useRef(finishRun); finishRunRef.current = finishRun;
   const closeRunCard = () => { setRunCard(null); setRunLine([]); };
@@ -386,7 +386,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   }, [shown?.lat, shown?.lon, destPin?.lat, destPin?.lon, zoomNow, heading, mode, navigating]);
   const signSide = speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft);
   const signBottom = land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16;
-  const runData = runLine.length > 1 ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: runLine } } : { type: 'FeatureCollection' as const, features: [] };
+  const runPieces = runLine.filter((g) => g.length > 1);
+  const runData = runPieces.length ? { type: 'Feature' as const, properties: {}, geometry: { type: 'MultiLineString' as const, coordinates: runPieces } } : { type: 'FeatureCollection' as const, features: [] };
   const runTop = running && runSt ? <RunLive st={runSt} weighed={weight !== null} /> : runCard ? <RunSummary rec={runCard.rec} saved={runCard.saved} onDone={closeRunCard} /> : runPanel === 'history' ? <RunHistory runs={runs} rows={rows} onDelete={removeRun} onClose={() => setRunPanel('none')} /> : runPanel === 'weight' ? <WeightEditor weight={weight} onSave={changeWeight} onClose={() => setRunPanel('none')} /> : offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} /> : null;
   const runSheet = !!runCard || !!offer || runPanel !== 'none'; // a finish card, history or the weight editor: sideways it has the whole column
   const line = ahead && ahead.length > 1

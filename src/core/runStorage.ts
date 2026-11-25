@@ -2,7 +2,7 @@
 // The phone's store is passed in as `kv`, so this can be tested without a phone.
 import { parseWeight, type RunRecord, type RunSnapshot } from './run';
 import { addRow, foldBeforeDelete, loadRows, rowOf, saveRows, syncRows } from './runStats';
-import { MAX_LINE_POINTS, MAX_RUNS, lineFromString, lineToString, parseIndex, parseRun, removeFromIndex, serializeRun } from './runHistory';
+import { MAX_RUNS, linesFromString, linesToString, parseIndex, parseRun, removeFromIndex, serializeRun } from './runHistory';
 
 export interface KV { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; del(k: string): Promise<void> }
 export const WEIGHT_KEY = 'frostnav.weightKg', INDEX_KEY = 'frostnav.runs', ACTIVE_KEY = 'frostnav.runActive', runKey = (id: string) => `frostnav.run.${id}`;
@@ -63,7 +63,7 @@ export async function deleteRunFrom(kv: KV, id: string, files?: KV): Promise<voi
 const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 /** Stored small: the line is simplified to the same size as a saved run. */
 export function serializeActive(s: RunSnapshot): string {
-  return JSON.stringify({ v: 1, goalM: s.goalM, startedAt: s.startedAt, savedAt: s.savedAt, dist: Math.round(s.dist), moving: Math.round(s.moving), turned: s.turned, done: s.done, line: lineToString(s.points), last: s.last });
+  return JSON.stringify({ v: 1, goalM: s.goalM, startedAt: s.startedAt, savedAt: s.savedAt, dist: Math.round(s.dist), moving: Math.round(s.moving), turned: s.turned, done: s.done, line: linesToString(s.segments), last: s.last });
 }
 export function parseActive(raw: string | null | undefined): RunSnapshot | null {
   if (!raw) return null;
@@ -72,7 +72,7 @@ export function parseActive(raw: string | null | undefined): RunSnapshot | null 
     if (!j || j.v !== 1 || !num(j.goalM) || !num(j.startedAt) || !num(j.savedAt) || !num(j.dist) || !num(j.moving) || typeof j.turned !== 'boolean' || typeof j.done !== 'boolean' || typeof j.line !== 'string') return null;
     if (j.last !== null && !(j.last && num(j.last.lat) && num(j.last.lon) && num(j.last.t))) return null;
     if (j.dist < 0 || j.goalM <= 0) return null;
-    return { v: 1, goalM: j.goalM, startedAt: j.startedAt, savedAt: j.savedAt, dist: j.dist, moving: j.moving, turned: j.turned, done: j.done, points: lineFromString(j.line).slice(0, MAX_LINE_POINTS * 2), last: j.last };
+    return { v: 1, goalM: j.goalM, startedAt: j.startedAt, savedAt: j.savedAt, dist: j.dist, moving: j.moving, turned: j.turned, done: j.done, segments: linesFromString(j.line), last: j.last };
   } catch { return null; }
 }
 export async function saveActiveTo(kv: KV, s: RunSnapshot): Promise<void> { try { await kv.set(ACTIVE_KEY, serializeActive(s)); } catch { /* the next checkpoint tries again */ } }

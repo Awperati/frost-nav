@@ -29,8 +29,21 @@ export function simplifyLine(pts: P[], max = MAX_LINE_POINTS): P[] {
   while (out.length > max && tol < 2000) { tol *= 1.5; out = douglasPeucker(pts, tol); }
   return out;
 }
-export const lineToString = (pts: P[]) => (pts.length < 2 ? '' : encodePolyline6(simplifyLine(pts)));
-export const lineFromString = (s: string): P[] => (s ? decodePolyline6(s) : []);
+/** The route in pieces. Each piece is a polyline6 text; pieces are joined with ";" (never part of a polyline text). A saved run with no ";" is one piece, as before. */
+export const MAX_SEGMENTS = 25;
+const pieceLen = (g: P[]) => { let d = 0; for (let i = 1; i < g.length; i++) { const m = metres(g[i - 1], g[i]); d += Math.hypot(m.x, m.y); } return d; };
+export function simplifySegments(segs: P[][], max = MAX_LINE_POINTS): P[][] {
+  let keep = segs.filter((g) => g.length >= 2);
+  if (keep.length > MAX_SEGMENTS) { const longest = new Set([...keep].sort((a, b) => pieceLen(b) - pieceLen(a)).slice(0, MAX_SEGMENTS)); keep = keep.filter((g) => longest.has(g)); }
+  let tol = 4, out = keep.map((g) => douglasPeucker(g, tol));
+  while (out.reduce((n, g) => n + g.length, 0) > max && tol < 2000) { tol *= 1.5; out = keep.map((g) => douglasPeucker(g, tol)); }
+  return out;
+}
+export const linesToString = (segs: P[][]): string => simplifySegments(segs).map((g) => encodePolyline6(g)).join(';');
+export const linesFromString = (s: string): P[][] => (s ? s.split(';').map((t) => (t ? decodePolyline6(t) : [])).filter((g) => g.length >= 2) : []);
+export const lineToString = (pts: P[]) => (pts.length < 2 ? '' : linesToString([pts]));
+/** All the points of all the pieces in one list (for code that does not care about the breaks). */
+export const lineFromString = (s: string): P[] => linesFromString(s).flat();
 
 const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 export function parseRun(raw: string | null | undefined): RunRecord | null {

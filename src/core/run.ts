@@ -41,10 +41,13 @@ export interface RunStats { distM: number; elapsedS: number; movingS: number; pa
 export interface RunRecord { v: 1; id: string; startedAt: number; distM: number; timeS: number; movingS: number; avgPaceSPerKm: number | null; kcal: number | null; goalM: number; line: string }
 
 /** Everything needed to carry on a run after the app was killed (saved every few seconds while running). */
-export interface RunSnapshot { v: 1; goalM: number; startedAt: number; savedAt: number; dist: number; moving: number; turned: boolean; done: boolean; points: [number, number][]; last: { lat: number; lon: number; t: number } | null }
+export interface RunSnapshot { v: 1; goalM: number; startedAt: number; savedAt: number; dist: number; moving: number; turned: boolean; done: boolean; segments: [number, number][][]; last: { lat: number; lon: number; t: number } | null }
 
 export class RunTracker {
-  readonly points: [number, number][] = []; // [lon, lat], used fixes only
+  /** [lon, lat] of the used fixes, in pieces: a new piece starts after a GPS jump or a long gap, so no line is drawn across them. */
+  readonly segments: [number, number][][] = [];
+  get points(): [number, number][] { return this.segments.flat(); }
+  get pointCount(): number { let n = 0; for (const g of this.segments) n += g.length; return n; }
   private dist = 0; private moving = 0; private last: RunFix | null = null; private rejected = 0;
   private pausedMs = 0; // time the app was closed in the middle of the run (after a kill); it is not part of the clock
   private turned = false; private done = false; private recent: { t: number; d: number }[] = [];
@@ -56,9 +59,9 @@ export class RunTracker {
     if (!this.last) { this.accept(f); return []; }
     const dt = (f.t - this.last.t) / 1000;
     if (dt <= 0) return [];
-    if (dt > MAX_GAP_S) { this.accept(f); return []; }
+    if (dt > MAX_GAP_S) { this.accept(f, true); return []; }
     const seg = distanceM(this.last.lat, this.last.lon, f.lat, f.lon);
-    if (seg / dt > MAX_RUN_SPEED_MS) { if (++this.rejected >= RESYNC_AFTER) this.accept(f); return []; }
+    if (seg / dt > MAX_RUN_SPEED_MS) { if (++this.rejected >= RESYNC_AFTER) this.accept(f, true); return []; }
     this.rejected = 0;
     if (seg < MIN_STEP_M) return [];
     this.dist += seg;
@@ -69,15 +72,15 @@ export class RunTracker {
     if (!this.done && this.dist >= totalM(this.goalM)) { this.done = true; ev.push('done'); }
     return ev;
   }
-  private accept(f: RunFix) {
-    this.last = f; this.rejected = 0; this.points.push([f.lon, f.lat]); this.recent.push({ t: f.t, d: this.dist });
+  private accept(f: RunFix, fresh = false) {
+    this.last = f; this.rejected = 0; if (fresh || !this.segments.length) this.segments.push([]); this.segments[this.segments.length - 1].push([f.lon, f.lat]); this.recent.push({ t: f.t, d: this.dist });
     while (this.recent.length > 2 && f.t - this.recent[0].t > PACE_WINDOW_S * 2000) this.recent.shift();
   }
   setWeight(kg: number | null) { this.weightKg = kg; }
-  snapshot(now: number): RunSnapshot { return { v: 1, goalM: this.goalM, startedAt: this.startedAt, savedAt: now, dist: this.dist, moving: this.moving, turned: this.turned, done: this.done, points: this.points.slice(), last: this.last ? { lat: this.last.lat, lon: this.last.lon, t: this.last.t } : null }; }
+  snapshot(now: number): RunSnapshot { return { v: 1, goalM: this.goalM, startedAt: this.startedAt, savedAt: now, dist: this.dist, moving: this.moving, turned: this.turned, done: this.done, segments: this.segments.map((g) => g.slice()), last: this.last ? { lat: this.last.lat, lon: this.last.lon, t: this.last.t } : null }; }
   /** Carry on from a snapshot: the distance so far stays, the first new fix joins on in a straight line (the time in between is not counted as moving). */
   static restore(s: RunSnapshot, weightKg: number | null, now?: number): RunTracker {
-    const t = new RunTracker(s.goalM, weightKg, s.startedAt); t.dist = s.dist; t.moving = s.moving; t.turned = s.turned; t.done = s.done; t.points.push(...s.points); t.last = s.last ? { ...s.last } : null;
+    const t = new RunTracker(s.goalM, weightKg, s.startedAt); t.dist = s.dist; t.moving = s.moving; t.turned = s.turned; t.done = s.done; for (const g of s.segments) t.segments.push(g.map((p) => [p[0], p[1]] as [number, number])); t.last = s.last ? { ...s.last } : null;
     if (now !== undefined) t.pausedMs = Math.max(0, now - s.savedAt); // reopened `now`: the time since the checkpoint does not count
     return t;
   }
