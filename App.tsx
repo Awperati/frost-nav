@@ -599,17 +599,17 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northLabel(northUp)} accessibilityRole="button" accessibilityState={{ selected: northUp }} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             </View>
             <View style={s.row}>
-              {!landRun && LOOPS.map((d) => (
+              {mode !== 'run' && LOOPS.map((d) => (
                 <Pressable key={d} disabled={!pos} accessibilityRole="button" accessibilityLabel={loopLabel(d)} accessibilityState={{ disabled: !pos }} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}
-              {!landRun && <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+              {mode !== 'run' && <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
                 <Text style={s.chipText}>Paste place</Text>
               </Pressable>}
               <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
             </View>
-            {mode === 'run' && !land && runSetupBody}
+            {mode === 'run' && !land && <View style={s.runPanel}>{runSetupBody}</View>}
           </>
         )}
         </ScrollView>
@@ -635,6 +635,7 @@ const s = StyleSheet.create({
   resultSub: { color: c.muted, fontSize: 13 },
   instr: { color: c.ice, fontSize: 20, fontWeight: '700' },
   sub: { color: c.muted, fontSize: 14, marginTop: 4 },
+  runPanel: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad }, // the run setup sits on a panel, not straight on the map
   bottom: { position: 'absolute', bottom: 24, left: space.pad, gap: space.choiceGap },
   row: { flexDirection: 'row', gap: space.choiceGap, flexWrap: 'wrap' },
   chip: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 16, minHeight: TOUCH_MIN_DP, justifyContent: 'center' },
