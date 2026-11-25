@@ -56,7 +56,7 @@ describe('sideways menu', () => {
 describe('sideways arrival card', () => it('has the column to itself: no search box or recent list above it, no buttons below', () => { expect(app).toContain('{!navigating && !(land && arrivedCard) && ('); expect(app).toContain('results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)'); }));
 
 describe('the data credit is on screen whenever the map is', () => {
-  it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }"); });
+  it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT} · {OVERTURE_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }"); });
   it('sideways: on its own line outside the bottom panel (which steps aside for the keyboard, results and the arrival card), so it is never hidden with it', () => {
     const i = app.indexOf("{land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 16, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1}");
     expect(i).toBeGreaterThan(app.indexOf("<View style={[s.bottom, land && (kbd")); expect(i).toBeGreaterThan(app.lastIndexOf('</ScrollView>'));

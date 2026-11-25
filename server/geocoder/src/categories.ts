@@ -8,7 +8,7 @@ export const CATEGORIES: Record<string, string[]> = {
   petrol: ['amenity:fuel'], servo: ['amenity:fuel'], fuel: ['amenity:fuel'], 'petrol station': ['amenity:fuel'], 'service station': ['amenity:fuel'], 'gas station': ['amenity:fuel'],
   atm: ['amenity:atm'], bank: ['amenity:bank'], police: ['amenity:police'], 'police station': ['amenity:police'],
   doctor: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'], doctors: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'], gp: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'],
-  dentist: ['amenity:dentist', 'healthcare:dentist'], cafe: ['amenity:cafe'], coffee: ['amenity:cafe'], restaurant: ['amenity:restaurant'], pub: ['amenity:pub'],
+  dentist: ['amenity:dentist', 'healthcare:dentist'], psychiatrist: ['healthcare:psychotherapist'], psychologist: ['healthcare:psychotherapist'], psychology: ['healthcare:psychotherapist'], 'mental health': ['healthcare:psychotherapist'], cafe: ['amenity:cafe'], coffee: ['amenity:cafe'], restaurant: ['amenity:restaurant'], pub: ['amenity:pub'],
   airport: ['aeroway:aerodrome'], university: ['amenity:university'], 'train station': ['railway:station'], 'railway station': ['railway:station'], cinema: ['amenity:cinema'], museum: ['tourism:museum'],
   mall: ['shop:mall'], 'shopping centre': ['shop:mall'], 'shopping center': ['shop:mall'],
   supermarket: ['shop:supermarket'], toilet: ['amenity:toilets'], toilets: ['amenity:toilets'], 'post office': ['amenity:post_office'], parking: ['amenity:parking'], 'car park': ['amenity:parking'],

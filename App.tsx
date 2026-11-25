@@ -9,7 +9,7 @@ import { initVoice, say, setMuted } from './src/voice';
 import * as Linking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';
 import { c, radius, space } from './src/theme';
-import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
+import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, OVERTURE_CREDIT, OVERTURE_LICENCE_URL, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
@@ -554,6 +554,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           <Pressable onPress={() => { setMenuOpen(false); setRunPanel('weight'); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>My weight for calories</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setCorrections(emptyCorrections()); wipeCorrections(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear my pin corrections</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(OVERTURE_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Business data licence</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
           <Pressable onPress={() => setMenuOpen(false)} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Close</Text></Pressable>
         </View>
@@ -613,9 +614,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           </>
         )}
         </ScrollView>
-        {!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
+        {!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT} · {OVERTURE_CREDIT}</Text>}
       </View>
-      {land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 16, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}
+      {land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 16, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT} · {OVERTURE_CREDIT}</Text>}
     </View>
   );
 }

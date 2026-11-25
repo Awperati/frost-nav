@@ -17,3 +17,5 @@ This is a new app file (it adds file storage and a sound). Obtainium installs it
 (Version bump: scripts/release.sh 0.1.14 sets the version and versionCode 114 in app.json when it builds. Nothing was bumped by hand.)
 
 Search: while you type, the line under the box now says "Searching…", and when nothing matches it says "No places found for …" with a hint instead of showing nothing. The search waits 300 ms after your last key, drops the older request when you type more, and Enter searches at once. (Business names that are not in our map data, such as "Mackay Psychiatry Group", are still not found. Try the street or suburb.)
+
+Business places (needs the new search files on the Pi; the phone side is only the credit): the map credit line and the menu ("Business data licence") now name Overture Maps Foundation, CDLA-Permissive-2.0. Once the owner has the new search files put on the Pi, search finds about a million more shops, clinics and services, for example dentists in Mackay and Mackay Psychiatry Group.

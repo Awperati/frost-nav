@@ -19,3 +19,12 @@ copy kept at `server/geocoder/data/gnaf/20160226-eula-open-g-naf.pdf`, not in gi
 credit line and the menu links to the licence page; the credit says the data was modified (merged with OpenStreetMap, one entry per street number);
 no extra restrictions are placed on users; no endorsement by Geoscape is claimed. Use restriction: the data is not used to generate or compile
 addresses for sending mail; it only places a pin on a map. Built by `server/geocoder/src/gnaf.ts`.
+
+## Business places: Overture Maps Places
+Shops, clinics, services and other businesses that OpenStreetMap lacks come from Overture Maps Foundation "Places", release 2026-11-18.0, public bucket
+`s3://overturemaps-us-west-2/release/2026-11-18.0/theme=places/type=place/`, licence CDLA-Permissive-2.0 (https://cdla.dev/permissive-2-0/,
+attribution notes at https://docs.overturemaps.org/attribution/). The data in Overture Places comes from several providers (Meta, Microsoft, Foursquare and others; see the
+`sources` field); the Overture licence covers the merged release. Conditions we meet: the credit line names the Overture Maps Foundation and the licence,
+and the menu links to the attribution page. Only Australian rows are read (`server/geocoder/tools/overture-extract.py`, about 100-200 MB read, 1.3M rows at confidence 0.25 or more),
+and `server/geocoder/src/overture.ts` keeps open places of confidence 0.4 or more with a name, a point and the address text, and skips any place whose name OpenStreetMap already has within 250 m.
+Foursquare's own OS Places dataset was not used: it is gated on Hugging Face (needs an account and agreeing to terms), which is the owner's call.
