@@ -40,7 +40,8 @@
           }
         }
       ],
-      "./plugins/withNavIntents"
+      "./plugins/withNavIntents",
+      "expo-asset"
     ],
     "icon": "./assets/icon.png"
   }
