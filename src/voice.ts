@@ -10,7 +10,7 @@ let muted = false;
 /** Load the saved choice and tell the system we only need a short moment of audio (other audio ducks, not stops). */
 export async function initVoice(): Promise<boolean> {
   try { muted = parseMuted(await SecureStore.getItemAsync(KEY)); } catch { muted = false; }
-  try { await setAudioModeAsync({ interruptionMode: 'duckOthers', playsInSilentMode: true, shouldPlayInBackground: false }); } catch { /* best effort */ }
+  try { await setAudioModeAsync({ interruptionMode: 'duckOthers', playsInSilentMode: true, shouldPlayInBackground: true }); } catch { /* best effort */ }
   return muted;
 }
 export async function setMuted(m: boolean): Promise<void> {

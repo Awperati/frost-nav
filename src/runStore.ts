@@ -13,7 +13,7 @@ const fileOf = (k: string) => new File(dir, `${encodeURIComponent(k)}.json`);
 /** Files in the app's own document folder. A write goes to a temporary file first and then replaces the real one, so a kill never leaves half a file. */
 const files: KV = {
   get: async (k) => { const f = fileOf(k); return f.exists ? await f.text() : null; },
-  set: async (k, v) => { dir.create({ idempotent: true, intermediates: true }); const tmp = new File(dir, `${encodeURIComponent(k)}.tmp`); await tmp.write(v); tmp.move(fileOf(k), { overwrite: true }); },
+  set: async (k, v) => { dir.create({ idempotent: true, intermediates: true }); const tmp = new File(dir, `${encodeURIComponent(k)}.tmp`); await tmp.write(v); await tmp.move(fileOf(k), { overwrite: true }); },
   del: async (k) => { const f = fileOf(k); if (f.exists) f.delete(); },
 };
 /** The newest 30 runs in full, and a summary row for every run ever (if the file store is not working, just the rows of the 30). */

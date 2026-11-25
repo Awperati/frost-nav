@@ -43,7 +43,7 @@ import { SpeedFilter, type Fix } from './src/core/fixSpeed';
 import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
-import { DEFAULT_GOAL_M, RunTracker, eventLines, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
+import { DEFAULT_GOAL_M, RunTracker, eventLines, finishedFromSnapshot, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
 import { MAX_RUNS, lineToString } from './src/core/runHistory';
 import { addRow, rowOf, type Row } from './src/core/runStats';
 import { clearActiveRun, deleteRun, loadActiveRun, loadRuns, loadWeight, saveActiveRun, saveRun, saveWeight } from './src/runStore';
@@ -156,6 +156,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   };
   const startRun = () => {
     if (runRef.current) return;
+    if (offer) persistOffer(offer); // an interrupted run that was waiting is saved, not overwritten by the new checkpoint
     const rt = new RunTracker(runGoal, weight, Date.now()); runRef.current = rt; runPoints.current = 0; setRunLine([]); setRunCard(null); setRunPanel('none'); setMsg(''); setOffer(null); saveActiveRun(rt.snapshot(Date.now()));
     if (posRef.current) rt.feed({ lat: posRef.current.lat, lon: posRef.current.lon, t: Date.now() });
     runFix.current(rt, []);
@@ -168,8 +169,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (saved) listRun(rec);
   };
   // After a kill: carry on from the last checkpoint, keep what was run, or drop it.
-  const resumeRun = () => { if (!offer || runRef.current) return; const rt = RunTracker.restore(offer, weight); runRef.current = rt; runPoints.current = rt.points.length; setRunLine(rt.points.slice()); setOffer(null); setRunCard(null); setRunPanel('none'); runFix.current(rt, []); };
-  const saveOffer = () => { if (!offer) return; const rt = RunTracker.restore(offer, weight), rec = rt.summary(offer.savedAt, lineToString(rt.points)), saved = rec.distM >= 50; setOffer(null); clearActiveRun(); setRunLine(rt.points.slice()); setRunCard({ rec, saved }); if (saved) listRun(rec); };
+  const resumeRun = () => { if (!offer || runRef.current) return; const rt = RunTracker.restore(offer, weight, Date.now()); runRef.current = rt; runPoints.current = rt.points.length; setRunLine(rt.points.slice()); setOffer(null); setRunCard(null); setRunPanel('none'); runFix.current(rt, []); };
+  const persistOffer = (o: RunSnapshot) => { const pts = RunTracker.restore(o, weight).points, r = finishedFromSnapshot(o, weight, lineToString(pts)); setOffer(null); if (r.saved) listRun(r.rec); return { ...r, pts }; }; // the interrupted run, saved as it was at its last checkpoint
+  const saveOffer = () => { if (!offer) return; const r = persistOffer(offer); clearActiveRun(); setRunLine(r.pts.slice()); setRunCard({ rec: r.rec, saved: r.saved }); };
   const discardOffer = () => { setOffer(null); clearActiveRun(); };
   const finishRunRef = useRef(finishRun); finishRunRef.current = finishRun;
   const closeRunCard = () => { setRunCard(null); setRunLine([]); };

@@ -140,7 +140,7 @@ describe('screens and wiring', () => {
   it('the stats card is one TalkBack item that reads in words', () => { expect(ui).toContain('accessibilityLabel={[\'Lifetime\''); expect(ui).toContain('paceSpoken(b.paceS)'); expect(ui).toContain('kmSpoken(st.distM)'); });
   it('App keeps the rows in step: added when a run is saved, and kept on the owner\'s Delete', () => { expect(app).toContain('setRows((r) => addRow(r, rowOf(rec)))'); expect(app).not.toContain('removeRow'); expect(app).toContain('the summary row stays, so the totals and bests never go down'); expect(app).toContain('<RunHistory runs={runs} rows={rows}'); });
   it('the rows live in a file in the app\'s own folder, written to a temporary file first; runs, weight and the checkpoint stay in the secure store', () => {
-    expect(store2).toContain("new Directory(Paths.document, 'frostnav-runs')"); expect(store2).toContain('await tmp.write(v); tmp.move(fileOf(k), { overwrite: true })'); expect(store2).toContain('loadRunsFrom(secure, undefined, files)'); expect(store2).toContain('saveRunTo(secure, r, files)'); expect(store2).toContain('deleteRunFrom(secure, id, files)');
+    expect(store2).toContain("new Directory(Paths.document, 'frostnav-runs')"); expect(store2).toContain('await tmp.write(v); await tmp.move(fileOf(k), { overwrite: true })'); expect(store2).toContain('loadRunsFrom(secure, undefined, files)'); expect(store2).toContain('saveRunTo(secure, r, files)'); expect(store2).toContain('deleteRunFrom(secure, id, files)');
   });
   it('nothing leaves the phone', () => { for (const f of ['src/core/runStats.ts', 'src/core/runStorage.ts', 'src/runStore.ts']) expect(src(f), f).not.toMatch(/fetch\(|XMLHttpRequest|WebSocket|https?:\/\//); });
 });
