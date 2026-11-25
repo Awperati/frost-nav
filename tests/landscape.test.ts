@@ -43,9 +43,9 @@ describe('sideways with the keyboard', () => {
   it('the keyboard is not the full-screen box, and the buttons step aside while it is up; the idle hint is left out sideways', () => {
     expect(app).toContain('returnKeyType="search" disableFullscreenUI />');
     expect(app).toContain("Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height))))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbdH(0))");
-    expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)) && { display: 'none' }, land ?");
+    expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }, land ?");
     expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
-    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard || pick || undo || (resume && !dest) ? 0 : bottomH - 18))'); // results get the whole column
+    expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard || pick || undo || (resume && !dest) || runSheet ? 0 : bottomH - 18))'); // results get the whole column
   });
 });
 
@@ -56,7 +56,7 @@ describe('sideways menu', () => {
 describe('sideways arrival card', () => it('has the column to itself: no search box or recent list above it, no buttons below', () => { expect(app).toContain('{!navigating && !(land && arrivedCard) && ('); expect(app).toContain('results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)'); }));
 
 describe('the data credit is on screen whenever the map is', () => {
-  it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)) && { display: 'none' }"); });
+  it('portrait: in the bottom panel, which is always there', () => { expect(app).toContain('{!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT}</Text>}'); expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }"); });
   it('sideways: on its own line outside the bottom panel (which steps aside for the keyboard, results and the arrival card), so it is never hidden with it', () => {
     const i = app.indexOf("{land && <Text style={[s.credit, { position: 'absolute', left: space.pad, bottom: 16, maxWidth: width - space.pad * 2 - 130 }]} numberOfLines={1}");
     expect(i).toBeGreaterThan(app.indexOf("<View style={[s.bottom, land && (kbd")); expect(i).toBeGreaterThan(app.lastIndexOf('</ScrollView>'));

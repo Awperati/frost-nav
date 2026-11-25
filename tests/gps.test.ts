@@ -22,7 +22,7 @@ describe('how hard the GPS works', () => {
 describe('the app asks the phone for exactly that plan', () => {
   const app = readFileSync(join(process.cwd(), 'App.tsx'), 'utf8');
   it('uses the plan for accuracy and rates, and starts over when the plan changes', () => {
-    expect(app).toContain('gpsPlan(!!route, appActive)'); expect(app).toContain('plan.distanceInterval'); expect(app).toContain('plan.timeInterval'); expect(app).toContain('}, [planKey]);');
+    expect(app).toContain('gpsPlan(!!route || running, appActive)'); expect(app).toContain('plan.distanceInterval'); expect(app).toContain('plan.timeInterval'); expect(app).toContain('}, [planKey]);');
     expect(app).not.toContain('Accuracy.BestForNavigation, ...GPS_UPDATES');
   });
   it('does not ask for location again each time the plan restarts (the permission screen makes the app inactive: a loop)', () => {

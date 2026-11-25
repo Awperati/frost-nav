@@ -85,9 +85,9 @@ describe('the native service is declared the way Android 14 needs', () => {
 describe('the app runs the service only while a trip is on', () => {
   const app = read('App.tsx');
   it('stops it when there is no route (End, arrival, a cleared trip) and starts it when a route is set, after the notification question', () => {
-    expect(app).toContain("if (!route) { tripService.stop(); notice.current.reset(); return; }"); expect(app).toContain('askNotificationPermission().finally(');
+    expect(app).toContain("if (!route) { if (!runRef.current) tripService.stop(); notice.current.reset(); return; }"); expect(app).toContain('askNotificationPermission().finally(');
   });
   it('updates the notification from the progress, through the throttle, and not after arrival', () => { expect(app).toContain("prog.state === 'arrived') return;"); expect(app).toContain('notice.current.shouldSend(Date.now(), n.title + n.text)) tripService.show('); });
-  it('Stop in the notification ends the trip like the End button', () => { expect(app).toContain('tripService.onStop(() => endTripRef.current())'); expect(app).toContain('endTripRef.current = endTrip;'); });
-  it('keeps the battery GPS plan from before (best fixes only during a trip)', () => expect(app).toContain('gpsPlan(!!route, appActive)'));
+  it('Stop in the notification ends the trip like the End button', () => { expect(app).toContain('tripService.onStop(() => { endTripRef.current(); finishRunRef.current(); })'); expect(app).toContain('endTripRef.current = endTrip;'); });
+  it('keeps the battery GPS plan from before (best fixes only during a trip)', () => expect(app).toContain('gpsPlan(!!route || running, appActive)'));
 });

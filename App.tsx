@@ -43,6 +43,12 @@ import { SpeedFilter, type Fix } from './src/core/fixSpeed';
 import { arrivalAhead, bannerText, continuePrompt, fmtDist, nextPrompt, tripLine } from './src/core/guidance';
 import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignLabel, turnLabel, voiceLabel } from './src/core/a11y';
 import type { Route } from './src/core/valhalla';
+import { DEFAULT_GOAL_M, RunTracker, eventLines, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
+import { MAX_RUNS, lineToString } from './src/core/runHistory';
+import { addRow, removeRow, rowOf, type Row } from './src/core/runStats';
+import { clearActiveRun, deleteRun, loadActiveRun, loadRuns, loadWeight, saveActiveRun, saveRun, saveWeight } from './src/runStore';
+import { chimeAndSay } from './src/chime';
+import { RunGoal, RunHistory, RunInterrupted, RunLive, RunSummary, WeightEditor } from './src/RunUi';
 
 const MODES: Mode[] = ['drive', 'walk', 'run'];
 const LOOPS = [3000, 5000, 10000];
@@ -131,6 +137,44 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const speed = useRef(0);
   const speedFilter = useRef(new SpeedFilter());
+  // Free run (no destination): a distance goal, live numbers, a chime at the turn, a saved summary. All on this phone (core/run.ts).
+  const [runGoal, setRunGoal] = useState(DEFAULT_GOAL_M);
+  const runRef = useRef<RunTracker | null>(null), runPoints = useRef(0);
+  const [runSt, setRunSt] = useState<RunStats | null>(null), running = !!runSt;
+  const [runLine, setRunLine] = useState<[number, number][]>([]);
+  const [runCard, setRunCard] = useState<{ rec: RunRecord; saved: boolean } | null>(null);
+  const [runs, setRuns] = useState<RunRecord[]>([]), [rows, setRows] = useState<Row[]>([]); // the newest 30 in full, and a small summary row for every run ever (the lifetime stats)
+  const [weight, setWeight] = useState<number | null>(null);
+  const [runPanel, setRunPanel] = useState<'none' | 'history' | 'weight'>('none');
+  const [offer, setOffer] = useState<RunSnapshot | null>(null); // a run that was on when the app was killed
+  useEffect(() => { loadRuns().then((p) => { setRuns(p.runs); setRows(p.rows); }); loadWeight().then(setWeight); loadActiveRun().then((s) => setOffer((cur) => (runRef.current ? cur : s))); }, []);
+  const runFix = useRef<(rt: RunTracker, ev: RunEvent[]) => void>(() => {});
+  runFix.current = (rt, ev) => {
+    if (ev.length) { chimeAndSay(eventLines(ev)); saveActiveRun(rt.snapshot(Date.now())); } // the chime, then the line for each event, in order
+    setRunSt(rt.stats(Date.now()));
+    if (rt.points.length !== runPoints.current) { runPoints.current = rt.points.length; setRunLine(rt.points.slice()); }
+  };
+  const startRun = () => {
+    if (runRef.current) return;
+    const rt = new RunTracker(runGoal, weight, Date.now()); runRef.current = rt; runPoints.current = 0; setRunLine([]); setRunCard(null); setRunPanel('none'); setMsg(''); setOffer(null); saveActiveRun(rt.snapshot(Date.now()));
+    if (posRef.current) rt.feed({ lat: posRef.current.lat, lon: posRef.current.lon, t: Date.now() });
+    runFix.current(rt, []);
+  };
+  const listRun = (rec: RunRecord) => { saveRun(rec); setRuns((l) => [rec, ...l.filter((x) => x.id !== rec.id)].slice(0, MAX_RUNS)); setRows((r) => addRow(r, rowOf(rec))); };
+  const finishRun = () => {
+    const rt = runRef.current; if (!rt) return;
+    const rec = rt.summary(Date.now(), lineToString(rt.points)), saved = rec.distM >= 50; // under 50 m is not a run
+    runRef.current = null; setRunSt(null); setRunCard({ rec, saved }); clearActiveRun();
+    if (saved) listRun(rec);
+  };
+  // After a kill: carry on from the last checkpoint, keep what was run, or drop it.
+  const resumeRun = () => { if (!offer || runRef.current) return; const rt = RunTracker.restore(offer, weight); runRef.current = rt; runPoints.current = rt.points.length; setRunLine(rt.points.slice()); setOffer(null); setRunCard(null); setRunPanel('none'); runFix.current(rt, []); };
+  const saveOffer = () => { if (!offer) return; const rt = RunTracker.restore(offer, weight), rec = rt.summary(offer.savedAt, lineToString(rt.points)), saved = rec.distM >= 50; setOffer(null); clearActiveRun(); setRunLine(rt.points.slice()); setRunCard({ rec, saved }); if (saved) listRun(rec); };
+  const discardOffer = () => { setOffer(null); clearActiveRun(); };
+  const finishRunRef = useRef(finishRun); finishRunRef.current = finishRun;
+  const closeRunCard = () => { setRunCard(null); setRunLine([]); };
+  const removeRun = (id: string) => { setRuns((l) => l.filter((x) => x.id !== id)); setRows((r) => removeRow(r, id)); deleteRun(id); }; // the owner's own Delete: gone from the list, the stats and the phone
+  const changeWeight = (kg: number | null) => { setWeight(kg); runRef.current?.setWeight(kg); saveWeight(kg); };
 
   posRef.current = pos;
   const style = useMemo(() => JSON.stringify(navyStyle(config.tiles, config.glyphs)), []);
@@ -147,7 +191,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (shouldPublish(published.current.h, published.current.t, r.heading, now)) { published.current = { h: r.heading, t: now }; setHeading(r.heading); setCourse(r.heading); }
     const note = compassNote(r); setCompassMsg((m) => (m === note ? m : note));
   };
-  const plan = gpsPlan(!!route, appActive), planKey = JSON.stringify(plan);
+  const plan = gpsPlan(!!route || running, appActive), planKey = JSON.stringify(plan);
   useEffect(() => {
     if (!plan.watch) return;
     let sub: Location.LocationSubscription | undefined;
@@ -163,6 +207,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         const fix: Fix = { lat: l.coords.latitude, lon: l.coords.longitude, t: Date.now() };
         speed.current = speedFilter.current.next(l.coords.speed, fix); // the phone's own reading, or worked out from the last two fixes when it gives none; a glitch or a jump is not shown
         setPos({ lat: l.coords.latitude, lon: l.coords.longitude });
+        const rt = runRef.current; if (rt) runFix.current(rt, rt.feed({ lat: l.coords.latitude, lon: l.coords.longitude, t: Date.now(), accuracy: l.coords.accuracy, speed: l.coords.speed })); // a run counts only good fixes and drops jumps (core/run.ts)
         fuser.current.onGps(l.coords.heading, l.coords.speed, Date.now()); setSensorLocation(l.coords.latitude, l.coords.longitude, l.coords.altitude); publishHeading();
         setMsg((m) => (m === 'Waiting for GPS' ? '' : m));
       });
@@ -297,7 +342,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // While a trip is on, a foreground service keeps the GPS fixes coming with the screen off, and shows the next turn with a Stop button. It ends with the trip (End, arrival) and with the app.
   const notice = useRef(new NoticeThrottle());
   useEffect(() => {
-    if (!route) { tripService.stop(); notice.current.reset(); return; }
+    if (!route) { if (!runRef.current) tripService.stop(); notice.current.reset(); return; }
     let cancelled = false;
     askNotificationPermission().finally(() => { if (cancelled) return; const n = noticeText(dest?.label ?? route.target?.label, route.maneuvers[0] ?? null, null); notice.current.shouldSend(Date.now(), n.title + n.text); tripService.show(n.title, n.text); });
     return () => { cancelled = true; };
@@ -307,7 +352,16 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const n = noticeText(dest?.label ?? route.target?.label, prog.next, prog.distToNextM);
     if (notice.current.shouldSend(Date.now(), n.title + n.text)) tripService.show(n.title, n.text);
   }, [prog]);
-  useEffect(() => tripService.onStop(() => endTripRef.current()), []);
+  useEffect(() => tripService.onStop(() => { endTripRef.current(); finishRunRef.current(); }), []);
+  // A run keeps the same foreground service, so the GPS keeps coming with the screen off; the notice shows time and distance. The clock on the screen ticks every second.
+  useEffect(() => {
+    if (!running) { if (!route) tripService.stop(); return; }
+    let cancelled = false, n = 0;
+    const note = () => { const st = runRef.current?.stats(Date.now()); if (st) tripService.show('Frost Nav run', `${fmtKm(st.distM)} · ${fmtTime(st.elapsedS)}`); };
+    askNotificationPermission().finally(() => { if (!cancelled) note(); });
+    const id = setInterval(() => { const rt = runRef.current; if (rt) setRunSt(rt.stats(Date.now())); if (++n % 15 === 0) { note(); if (rt) saveActiveRun(rt.snapshot(Date.now())); } }, 1000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [running]);
   // Offline mid-trip: every 20 s one quiet look at the server; when it answers the note goes and a waiting reroute may go at once.
   useEffect(() => {
     if (!offline || !route) return;
@@ -330,6 +384,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   }, [shown?.lat, shown?.lon, destPin?.lat, destPin?.lon, zoomNow, heading, mode, navigating]);
   const signSide = speedSignSide(pinPx, width, height, land ? 0 : bottomH, 20, 90, 16, mapLeft);
   const signBottom = land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16;
+  const runData = runLine.length > 1 ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: runLine } } : { type: 'FeatureCollection' as const, features: [] };
+  const runTop = running && runSt ? <RunLive st={runSt} weighed={weight !== null} /> : runCard ? <RunSummary rec={runCard.rec} saved={runCard.saved} onDone={closeRunCard} /> : runPanel === 'history' ? <RunHistory runs={runs} rows={rows} onDelete={removeRun} onClose={() => setRunPanel('none')} /> : runPanel === 'weight' ? <WeightEditor weight={weight} onSave={changeWeight} onClose={() => setRunPanel('none')} /> : offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} /> : null;
+  const runSheet = !!runCard || !!offer || runPanel !== 'none'; // a finish card, history or the weight editor: sideways it has the whole column
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
     : { type: 'FeatureCollection' as const, features: [] };
@@ -346,6 +403,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Layer id="route-line" type="line" paint={{ 'line-color': ROUTE_COLOR, 'line-width': 9 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
           </GeoJSONSource>
         )}
+        <GeoJSONSource id="runtrack" data={runData}>
+          <Layer id="runtrack-casing" type="line" paint={{ 'line-color': c.navy, 'line-width': 11 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+          <Layer id="runtrack-line" type="line" paint={{ 'line-color': c.ok, 'line-width': 6 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+        </GeoJSONSource>
         {destPin && (
           <Marker id="dest" lngLat={[destPin.lon, destPin.lat]} anchor="bottom">
             <View style={s.pinWrap} accessible={false} importantForAccessibility="no-hide-descendants">
@@ -358,8 +419,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         <PuckLayers target={shown} heading={course} zoom={zoomNow} />
       </Map>
 
-      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard || pick || undo || (resume && !dest) ? 0 : bottomH - 18)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
+      <View style={[s.top, land ? { top: 28, width: colW, maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard || pick || undo || (resume && !dest) || runSheet ? 0 : bottomH - 18)) } : { right: space.pad, maxHeight: Math.max(140, height - bottomH - 48 - 12) }]} onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {runTop}
+        {!runTop && (<>
         {!navigating && !(land && arrivedCard) && ( // (sideways the arrival card has the column to itself)
           <>
             <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" disableFullscreenUI />
@@ -434,6 +497,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {route && dest?.corrected && <Text style={s.sub}>{CORRECTION_TAG}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
+        </>)}
         </ScrollView>
       </View>
 
@@ -453,6 +517,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       {menuOpen && (
         <View style={[s.menu, { bottom: land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16 }]} accessibilityViewIsModal>
           <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
+          <Pressable onPress={() => { setMenuOpen(false); setRunPanel('weight'); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>My weight for calories</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setCorrections(emptyCorrections()); wipeCorrections(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear my pin corrections</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); Linking.openURL(GNAF_LICENCE_URL).catch(() => {}); }} accessibilityRole="link" style={s.menuItem}><Text style={s.menuText}>Address data licence</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); logout().then(onLoggedOut); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Sign out</Text></Pressable>
@@ -460,7 +525,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         </View>
       )}
 
-      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest)) && { display: 'none' }, land ? { bottom: 12 + LANDSCAPE_CREDIT_H - 6, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
+      <View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }, land ? { bottom: 12 + LANDSCAPE_CREDIT_H - 6, width: colW, maxHeight: Math.round(height * 0.6) } : { right: space.pad, maxHeight: Math.round(height * 0.5) }]} onLayout={(e) => setBottomH(Math.round(e.nativeEvent.layout.height) + 24)}>
         <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: space.choiceGap }}>
         {navigating && !!dest?.street && (
           <View style={{ gap: space.choiceGap }}>
@@ -482,9 +547,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
           </View>
         )}
-        {navigating ? (
+        {navigating || running ? (
           <View style={s.row}>
-            <Pressable onPress={endTrip} accessibilityRole="button" accessibilityLabel="End trip" style={[s.chip, s.endBtn]}><Text style={s.endText}>End</Text></Pressable>
+            <Pressable onPress={navigating ? endTrip : finishRun} accessibilityRole="button" accessibilityLabel={navigating ? 'End trip' : 'Finish run'} style={[s.chip, s.endBtn]}><Text style={s.endText}>{navigating ? 'End' : 'Finish'}</Text></Pressable>
             <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northLabel(northUp)} accessibilityRole="button" accessibilityState={{ selected: northUp }} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             <Pressable onPress={toggleVoice} accessibilityLabel={voiceLabel(voiceMuted)} accessibilityRole="button" style={s.chip}><Text style={s.chipText}>{voiceMuted ? 'Voice off' : 'Voice on'}</Text></Pressable>
             <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
@@ -510,6 +575,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               </Pressable>
               <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
             </View>
+            {mode === 'run' && (
+              <>
+                <RunGoal goalM={runGoal} onGoal={setRunGoal} />
+                <View style={s.row}>
+                  <Pressable onPress={startRun} accessibilityRole="button" accessibilityLabel="Start run, no destination" style={[s.chip, s.endBtn]}><Text style={s.endText}>Start run</Text></Pressable>
+                  <Pressable onPress={() => setRunPanel('history')} accessibilityRole="button" accessibilityLabel="Your past runs" style={s.chip}><Text style={s.chipText}>My runs</Text></Pressable>
+                </View>
+              </>
+            )}
           </>
         )}
         </ScrollView>
