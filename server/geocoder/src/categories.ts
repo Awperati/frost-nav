@@ -13,6 +13,23 @@ export const CATEGORIES: Record<string, string[]> = {
   mall: ['shop:mall'], 'shopping centre': ['shop:mall'], 'shopping center': ['shop:mall'],
   supermarket: ['shop:supermarket'], toilet: ['amenity:toilets'], toilets: ['amenity:toilets'], 'post office': ['amenity:post_office'], parking: ['amenity:parking'], 'car park': ['amenity:parking'],
 };
+const editOne = (a: string, b: string): boolean => {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)); // one letter different, or two swapped
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  return s.slice(i) === l.slice(i + 1);
+};
+/** The category a typed phrase means: exact ("dentist"), or a single word that is the start of one ("dentis") or one letter off ("pharmacey", "dentst"). Words under 6 letters are never guessed ("park" is not "parking"). */
+export function categoryKey(phrase: string): string | null {
+  if (CATEGORIES[phrase]) return phrase;
+  if (phrase.includes(' ') || phrase.length < 6) return null;
+  const keys = Object.keys(CATEGORIES).filter((k) => !k.includes(' ') && k.length >= 5);
+  const pre = keys.filter((k) => k.startsWith(phrase));
+  if (pre.length === 1 || (pre.length > 1 && new Set(pre.map((k) => CATEGORIES[k].join())).size === 1)) return pre[0];
+  { const near = keys.filter((k) => editOne(phrase, k)); if (near.length === 1) return near[0]; }
+  return null;
+}
 export const CATEGORY_KINDS = [...new Set(Object.values(CATEGORIES).flat())];
 const COLS = 'id, name, hn, street, locality, city, state, postcode, lat, lon, imp, kind';
 
@@ -34,7 +51,8 @@ export function attachCategories(db: DatabaseSync, cat: DatabaseSync) { extra.se
 
 /** Rows of the category named by the whole query, nearest first, searched in growing circles (km). Empty if the query is not a category. */
 export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: number; lon: number }, want = 10, enough?: (rows: any[]) => any[]): any[] {
-  const kinds = CATEGORIES[toks.join(' ')];
+  const key = categoryKey(toks.join(' '));
+  const kinds = key ? CATEGORIES[key] : undefined;
   if (!kinds) return [];
   const src = extra.get(db) ?? db;
   let stmt;
@@ -60,7 +78,7 @@ export function categoryRowsWithRest(db: DatabaseSync, toks: string[], near: { l
       if (toks.length <= len) continue;
       const catToks = atEnd ? toks.slice(toks.length - len) : toks.slice(0, len);
       const rest = atEnd ? toks.slice(0, toks.length - len) : toks.slice(len);
-      if (!CATEGORIES[catToks.join(' ')]) continue;
+      if (!categoryKey(catToks.join(' '))) continue;
       const rows = categoryRows(db, catToks, near, 1, (rs) => rs.filter((r) => {
         const w = words(`${r.name} ${r.locality} ${r.city}`);
         return rest.every((t) => w.some((x) => x.startsWith(t)));

@@ -92,6 +92,49 @@ export class NameIndex {
   }
 }
 
+/** Words that say what a business is, not which one it is: "National Dental Care" and "Advanced Dental Care" are two places. */
+const GENERIC = new Set(['the', 'and', 'of', 'dental', 'dentist', 'dentists', 'dentistry', 'care', 'medical', 'centre', 'center', 'clinic', 'health', 'healthcare', 'group', 'services', 'service', 'practice', 'surgery', 'pharmacy', 'chemist', 'doctors', 'doctor', 'family', 'general', 'australia', 'pty', 'ltd', 'cafe', 'coffee', 'restaurant', 'shop', 'store', 'supermarket']);
+/** pharmacy/chemist and doctors/clinic are the same kind of place for "is this the same business". */
+export function kindFamily(kind: string): string {
+  if (/^(amenity:pharmacy|shop:chemist|healthcare:pharmacy)$/.test(kind)) return 'pharmacy';
+  if (/^(amenity:doctors|amenity:clinic|healthcare:doctor|healthcare:clinic)$/.test(kind)) return 'doctors';
+  return kind;
+}
+/**
+ * The same business listed twice under slightly different names ("Cairns GP Superclinic" / "Cairns GP Super Clinic", "Ramsay Pharmacy" / "Ramsay Pharmacy Cairns Medical Centre",
+ * "TerryWhite Chemmart McLeod St" / "Calanna TerryWhite Chemmart"): same kind of place within about 120 m, and either the same letters run together, or the
+ * distinctive words (not "dental", "care", "clinic" ...) of the shorter name are nearly all in the longer one.
+ */
+const FCELL = 1000;
+interface Seen { compact: string; words: string[]; fam: string }
+export class SimilarIndex {
+  private m = new Map<string, Seen[]>();
+  private static seen(name: string, kind: string): Seen | null {
+    const t = tokens(name);
+    if (!t.length) return null;
+    return { compact: t.join(''), words: [...new Set(t.filter((w) => !GENERIC.has(w) && w.length > 1))], fam: kindFamily(kind) };
+  }
+  static same(a: Seen, b: Seen): boolean {
+    if (a.fam !== b.fam) return false;
+    if (a.compact === b.compact) return true;
+    const [s, l] = a.words.length <= b.words.length ? [a, b] : [b, a];
+    if (!s.words.length) return false;
+    const inter = s.words.filter((w) => l.words.includes(w)).length;
+    return inter / s.words.length >= 0.66 && inter >= 1;
+  }
+  add(name: string, kind: string, la: number, lo: number) {
+    const e = SimilarIndex.seen(name, kind); if (!e) return;
+    const k = `${Math.floor(la * FCELL)}|${Math.floor(lo * FCELL)}`;
+    const l = this.m.get(k); if (l) l.push(e); else this.m.set(k, [e]);
+  }
+  has(name: string, kind: string, la: number, lo: number): boolean {
+    const e = SimilarIndex.seen(name, kind); if (!e) return false;
+    const y = Math.floor(la * FCELL), x = Math.floor(lo * FCELL);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of this.m.get(`${y + dy}|${x + dx}`) ?? []) if (SimilarIndex.same(e, o)) return true;
+    return false;
+  }
+}
+
 async function main() {
   const [oldDb, file, out, confArg] = process.argv.slice(2);
   if (!oldDb || !file || !out) { console.error('usage: overture.ts <old geocode.db> <overture-au.jsonl> <new geocode.db> [min confidence]'); process.exit(1); }
@@ -104,12 +147,12 @@ async function main() {
 
   // 1. every row the old file had; remember the named places so a business OpenStreetMap already has is not added twice
   const old = openDb(oldDb, true);
-  const have = new NameIndex();
+  const have = new NameIndex(), like = new SimilarIndex();
   b.begin();
   let kept = 0;
   for (const r of old.prepare('SELECT name, hn, street, locality, city, state, postcode, lat, lon, imp, kind FROM places').iterate() as Iterable<any>) {
     b.add(r as Doc); kept++;
-    if (r.name && !/^(highway|place|boundary|waterway|railway|natural|landuse):/.test(r.kind)) have.add(r.name, r.lat, r.lon);
+    if (r.name && !/^(highway|place|boundary|waterway|railway|natural|landuse):/.test(r.kind)) { have.add(r.name, r.lat, r.lon); like.add(r.name, r.kind, r.lat, r.lon); }
     if (kept % 500000 === 0) { b.commit(); b.begin(); }
   }
   b.commit();
@@ -125,13 +168,13 @@ async function main() {
     let row: OvRow; try { row = JSON.parse(line); } catch { continue; }
     const d = toDoc(row, minConf);
     if (!d) { dropped++; continue; }
-    if (have.has(d.name, d.lat, d.lon)) { dupOsm++; continue; }
-    have.add(d.name, d.lat, d.lon); // also stops the same business listed twice by Overture
+    if (have.has(d.name, d.lat, d.lon) || like.has(d.name, d.kind, d.lat, d.lon)) { dupOsm++; continue; }
+    have.add(d.name, d.lat, d.lon); like.add(d.name, d.kind, d.lat, d.lon); // also stops the same business listed twice by Overture
     b.add(d); added++;
     if (added % 300000 === 0) { b.commit(); b.begin(); log(`${added} added`); }
   }
   b.commit();
-  log(`Overture read ${read}: added ${added}, dropped ${dropped} (closed, unsure, nameless, not a business), skipped ${dupOsm} with the same name within 250 m of a place we already had (OpenStreetMap or an earlier Overture row); building index...`);
+  log(`Overture read ${read}: added ${added}, dropped ${dropped} (closed, unsure, nameless, not a business), skipped ${dupOsm} with the same or nearly the same name close to a place we already had (OpenStreetMap or an earlier Overture row); building index...`);
   b.finish();
   db.exec('VACUUM');
   log('done');
