@@ -19,3 +19,10 @@ describe('Run setup sideways', () => {
   });
   it('an error message (no GPS, offline) still shows above the setup sideways', () => { expect(app).toContain('{!!msg && landRun && <Text style={s.sub}>{msg}</Text>}'); });
 });
+
+describe('Run setup sideways is compact', () => {
+  const ui = readFileSync(join(process.cwd(), 'src/RunUi.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  it('the setup is given compact when sideways: distance on the presets row, no explaining line, so Start run is on screen (emulator shot showed it cut off)', () => {
+    expect(app).toContain('<RunGoal goalM={runGoal} onGoal={setRunGoal} compact={landRun} />'); expect(ui).toContain('{!compact && <Text style={s.sub}>{goalWords(goalM)}</Text>}'); expect(ui).toContain('{!compact && <Text style={s.bigGoal}');
+  });
+});

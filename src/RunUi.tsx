@@ -31,17 +31,19 @@ export function GoalSlider({ goalM, onGoal }: { goalM: number; onGoal: (m: numbe
 }
 
 /** Goal choice: presets, slider, the words. The Start button lives in App's bottom row. */
-export function RunGoal({ goalM, onGoal }: { goalM: number; onGoal: (m: number) => void }) {
+export function RunGoal({ goalM, onGoal, compact }: { goalM: number; onGoal: (m: number) => void; compact?: boolean }) {
+  // compact (sideways, little height): the chosen distance sits on the presets row and the explaining line is left out, so Start run stays on screen.
   return (
     <View style={{ gap: space.choiceGap }}>
-      <View style={s.row}>
+      <View style={[s.row, compact && { alignItems: 'center' }]}>
         {GOAL_PRESETS_M.map((m) => (
           <Pressable key={m} onPress={() => onGoal(m)} accessibilityRole="button" accessibilityLabel={`Set the run to ${fmtGoal(m)}`} accessibilityState={{ selected: goalM === m }} style={[s.chip, goalM === m && s.chipOn]}><Text style={[s.chipText, goalM === m && s.chipTextOn]}>{fmtGoal(m)}</Text></Pressable>
         ))}
+        {compact && <Text style={[s.bigGoal, { fontSize: 28, lineHeight: 34 }]} importantForAccessibility="no">{fmtGoal(goalM)}</Text>}
       </View>
-      <Text style={s.bigGoal} importantForAccessibility="no">{fmtGoal(goalM)}</Text>
+      {!compact && <Text style={s.bigGoal} importantForAccessibility="no">{fmtGoal(goalM)}</Text>}
       <GoalSlider goalM={goalM} onGoal={onGoal} />
-      <Text style={s.sub}>{goalWords(goalM)}</Text>
+      {!compact && <Text style={s.sub}>{goalWords(goalM)}</Text>}
     </View>
   );
 }

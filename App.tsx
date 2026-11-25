@@ -397,7 +397,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const runSetupBody = (
     <View style={{ gap: space.choiceGap }}>
       {!!msg && landRun && <Text style={s.sub}>{msg}</Text>}
-      <RunGoal goalM={runGoal} onGoal={setRunGoal} />
+      <RunGoal goalM={runGoal} onGoal={setRunGoal} compact={landRun} />
       <View style={s.row}>
         <Pressable onPress={startRun} accessibilityRole="button" accessibilityLabel="Start run, no destination" style={[s.chip, s.endBtn]}><Text style={s.endText}>Start run</Text></Pressable>
         <Pressable onPress={() => setRunPanel('history')} accessibilityRole="button" accessibilityLabel="Your past runs" style={s.chip}><Text style={s.chipText}>My runs</Text></Pressable>
