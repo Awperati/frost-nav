@@ -1,7 +1,7 @@
 // What is kept on the phone for runs: the weight, the saved runs, and the run that is on right now (so a kill does not lose it).
 // The phone's store is passed in as `kv`, so this can be tested without a phone.
 import { parseWeight, type RunRecord, type RunSnapshot } from './run';
-import { addRow, foldBeforeDelete, loadRows, removeRow, rowOf, saveRows, syncRows } from './runStats';
+import { addRow, foldBeforeDelete, loadRows, rowOf, saveRows, syncRows } from './runStats';
 import { MAX_LINE_POINTS, MAX_RUNS, lineFromString, lineToString, parseIndex, parseRun, removeFromIndex, serializeRun } from './runHistory';
 
 export interface KV { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; del(k: string): Promise<void> }
@@ -47,10 +47,16 @@ export async function saveRunTo(kv: KV, r: RunRecord, files?: KV): Promise<void>
     if (safe) for (const d of dropped) await kv.del(runKey(d));
   } catch { /* the summary is still on screen */ }
 }
-/** The owner's own Delete: the run goes from the list, the full record and the stats. */
+/**
+ * The owner's own Delete: the run's full record and route go and it leaves the list, but its summary row STAYS, so the totals and bests never go down.
+ * (If the row cannot be made safe the full record is kept, so nothing is lost.)
+ */
 export async function deleteRunFrom(kv: KV, id: string, files?: KV): Promise<void> {
-  try { await kv.set(INDEX_KEY, JSON.stringify(removeFromIndex(parseIndex(await kv.get(INDEX_KEY), Infinity), id))); await kv.del(runKey(id)); } catch { /* ignore */ }
-  if (files) { const rows = await loadRows(files); if (rows !== null) await saveRows(files, removeRow(rows, id)); }
+  try {
+    const safe = !files || (await foldBeforeDelete(files, (i) => kv.get(runKey(i)), [id]));
+    await kv.set(INDEX_KEY, JSON.stringify(removeFromIndex(parseIndex(await kv.get(INDEX_KEY), Infinity), id)));
+    if (safe) await kv.del(runKey(id));
+  } catch { /* ignore */ }
 }
 
 // ---- the run that is on right now ----

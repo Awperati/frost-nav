@@ -94,9 +94,19 @@ describe('the 31st run pushes the oldest out, but its numbers stay', () => {
     expect(secure.m.has(runKey(String(T)))).toBe(false); expect(parseRows(good.m.get(ROWS_KEY)).some((r) => r[0] === T)).toBe(true);
     await loadRunsFrom(secure.kv, quiet, good.kv); expect(parseRows(good.m.get(ROWS_KEY)).length).toBe(32); // the next start gives it its row too
   });
-  it('the owner\'s own Delete removes the run from the stats too', async () => {
-    const secure = store([], 'secure'), files = store([], 'files'), a = rec(1), b = rec(2); await saveRunTo(secure.kv, a, files.kv); await saveRunTo(secure.kv, b, files.kv);
-    await deleteRunFrom(secure.kv, a.id, files.kv); const st = computeStats(parseRows(files.m.get(ROWS_KEY))); expect(st.runs).toBe(1); expect(st.distM).toBe(b.distM); expect(secure.m.has(runKey(a.id))).toBe(false);
+  it('the owner\'s own Delete removes the full record and route and the list entry, but the totals and bests stay (owner: "Keep in stats")', async () => {
+    const ops: string[] = [], secure = store(ops, 'secure'), files = store(ops, 'files'), a = rec(1, 5000, 5000, 250), b = rec(2); await saveRunTo(secure.kv, a, files.kv); await saveRunTo(secure.kv, b, files.kv);
+    const before = computeStats(parseRows(files.m.get(ROWS_KEY))); ops.length = 0; await deleteRunFrom(secure.kv, a.id, files.kv);
+    expect(secure.m.has(runKey(a.id))).toBe(false); expect(JSON.parse(secure.m.get(INDEX_KEY)!)).toEqual([b.id]); expect(ops.some((o) => o === `files:del:${ROWS_KEY}`)).toBe(false);
+    const after = computeStats(parseRows(files.m.get(ROWS_KEY))); expect(after).toEqual(before); expect(after.runs).toBe(2); expect(after.bests['5000'].at).toBe(a.startedAt);
+    expect(olderRows(parseRows(files.m.get(ROWS_KEY)), new Set([b.id]), 30).map((r) => r[0])).toEqual([a.startedAt]); // and it shows under Older runs
+    expect((await loadRunsFrom(secure.kv, quiet, files.kv)).map((r) => r.id)).toEqual([b.id]); // a restart does not bring it back or drop its row
+    expect(parseRows(files.m.get(ROWS_KEY))).toHaveLength(2);
+  });
+  it('Delete on a run whose row is missing makes the row first; if the rows cannot be written, the record is kept (nothing lost)', async () => {
+    const secure = store([], 'secure'), good = store([], 'files'), a = rec(1); await saveRunTo(secure.kv, a); // saved before stats existed: no row
+    await deleteRunFrom(secure.kv, a.id, good.kv); expect(secure.m.has(runKey(a.id))).toBe(false); expect(parseRows(good.m.get(ROWS_KEY)).map((r) => r[0])).toEqual([a.startedAt]);
+    const s2 = store([], 'secure'), bad = store([], 'files', {}, () => true), c = rec(3); await saveRunTo(s2.kv, c); await deleteRunFrom(s2.kv, c.id, bad.kv); expect(s2.m.has(runKey(c.id))).toBe(true); expect(JSON.parse(s2.m.get(INDEX_KEY)!)).toEqual([]);
   });
 });
 
@@ -128,7 +138,7 @@ describe('screens and wiring', () => {
   });
   it('calories in the totals say how many runs they cover when some had no weight set ("about")', () => { expect(ui).toContain('with your weight set'); expect(ui).toContain('`about ${st.kcal} kcal'); });
   it('the stats card is one TalkBack item that reads in words', () => { expect(ui).toContain('accessibilityLabel={[\'Lifetime\''); expect(ui).toContain('paceSpoken(b.paceS)'); expect(ui).toContain('kmSpoken(st.distM)'); });
-  it('App keeps the rows in step: added when a run is saved, removed on the owner\'s Delete', () => { expect(app).toContain('setRows((r) => addRow(r, rowOf(rec)))'); expect(app).toContain('setRows((r) => removeRow(r, id))'); expect(app).toContain('<RunHistory runs={runs} rows={rows}'); });
+  it('App keeps the rows in step: added when a run is saved, and kept on the owner\'s Delete', () => { expect(app).toContain('setRows((r) => addRow(r, rowOf(rec)))'); expect(app).not.toContain('removeRow'); expect(app).toContain('the summary row stays, so the totals and bests never go down'); expect(app).toContain('<RunHistory runs={runs} rows={rows}'); });
   it('the rows live in a file in the app\'s own folder, written to a temporary file first; runs, weight and the checkpoint stay in the secure store', () => {
     expect(store2).toContain("new Directory(Paths.document, 'frostnav-runs')"); expect(store2).toContain('await tmp.write(v); tmp.move(fileOf(k), { overwrite: true })'); expect(store2).toContain('loadRunsFrom(secure, undefined, files)'); expect(store2).toContain('saveRunTo(secure, r, files)'); expect(store2).toContain('deleteRunFrom(secure, id, files)');
   });

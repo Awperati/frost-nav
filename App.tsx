@@ -45,7 +45,7 @@ import { TOUCH_MIN_DP, loopLabel, modeLabel, northLabel, resultLabel, speedSignL
 import type { Route } from './src/core/valhalla';
 import { DEFAULT_GOAL_M, RunTracker, eventLines, fmtKm, fmtTime, type RunEvent, type RunRecord, type RunSnapshot, type RunStats } from './src/core/run';
 import { MAX_RUNS, lineToString } from './src/core/runHistory';
-import { addRow, removeRow, rowOf, type Row } from './src/core/runStats';
+import { addRow, rowOf, type Row } from './src/core/runStats';
 import { clearActiveRun, deleteRun, loadActiveRun, loadRuns, loadWeight, saveActiveRun, saveRun, saveWeight } from './src/runStore';
 import { chimeAndSay } from './src/chime';
 import { RunGoal, RunHistory, RunInterrupted, RunLive, RunSummary, WeightEditor } from './src/RunUi';
@@ -173,7 +173,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const discardOffer = () => { setOffer(null); clearActiveRun(); };
   const finishRunRef = useRef(finishRun); finishRunRef.current = finishRun;
   const closeRunCard = () => { setRunCard(null); setRunLine([]); };
-  const removeRun = (id: string) => { setRuns((l) => l.filter((x) => x.id !== id)); setRows((r) => removeRow(r, id)); deleteRun(id); }; // the owner's own Delete: gone from the list, the stats and the phone
+  const removeRun = (id: string) => { setRuns((l) => l.filter((x) => x.id !== id)); deleteRun(id); }; // the owner's own Delete: the full record and route go; the summary row stays, so the totals and bests never go down
   const changeWeight = (kg: number | null) => { setWeight(kg); runRef.current?.setWeight(kg); saveWeight(kg); };
 
   posRef.current = pos;
