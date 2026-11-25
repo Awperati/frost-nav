@@ -392,7 +392,19 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const signBottom = land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16;
   const runPieces = runLine.filter((g) => g.length > 1);
   const runData = runPieces.length ? { type: 'Feature' as const, properties: {}, geometry: { type: 'MultiLineString' as const, coordinates: runPieces } } : { type: 'FeatureCollection' as const, features: [] };
-  const runTop = running && runSt ? <RunLive st={runSt} weighed={weight !== null} /> : runCard ? <RunSummary rec={runCard.rec} saved={runCard.saved} onDone={closeRunCard} /> : runPanel === 'history' ? <RunHistory runs={runs} rows={rows} onDelete={removeRun} onClose={() => setRunPanel('none')} /> : runPanel === 'weight' ? <WeightEditor weight={weight} onSave={changeWeight} onClose={() => setRunPanel('none')} /> : offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} /> : null;
+  // Run setup (distance, Start run, My runs). Upright it sits in the bottom panel; sideways that panel would be taller than the screen, so the setup takes the top column (the loops and Paste place step aside in Run mode).
+  const landRun = land && mode === 'run';
+  const runSetupBody = (
+    <View style={{ gap: space.choiceGap }}>
+      {!!msg && landRun && <Text style={s.sub}>{msg}</Text>}
+      <RunGoal goalM={runGoal} onGoal={setRunGoal} />
+      <View style={s.row}>
+        <Pressable onPress={startRun} accessibilityRole="button" accessibilityLabel="Start run, no destination" style={[s.chip, s.endBtn]}><Text style={s.endText}>Start run</Text></Pressable>
+        <Pressable onPress={() => setRunPanel('history')} accessibilityRole="button" accessibilityLabel="Your past runs" style={s.chip}><Text style={s.chipText}>My runs</Text></Pressable>
+      </View>
+    </View>
+  );
+  const runTop = running && runSt ? <RunLive st={runSt} weighed={weight !== null} /> : runCard ? <RunSummary rec={runCard.rec} saved={runCard.saved} onDone={closeRunCard} /> : runPanel === 'history' ? <RunHistory runs={runs} rows={rows} onDelete={removeRun} onClose={() => setRunPanel('none')} /> : runPanel === 'weight' ? <WeightEditor weight={weight} onSave={changeWeight} onClose={() => setRunPanel('none')} /> : offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} /> : landRun && !navigating && !arrivedCard && !kbd && !results.length && !(resume && !dest) && !pick && !undo ? runSetupBody : null;
   const runSheet = !!runCard || !!offer || runPanel !== 'none'; // a finish card, history or the weight editor: sideways it has the whole column
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
@@ -572,25 +584,17 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
               <Pressable onPress={() => setNorthUp((n) => !n)} accessibilityLabel={northLabel(northUp)} accessibilityRole="button" accessibilityState={{ selected: northUp }} style={[s.chip, northUp && s.chipOn]}><Text style={[s.chipText, northUp && s.chipTextOn]}>{northUp ? 'North up' : 'Heading up'}</Text></Pressable>
             </View>
             <View style={s.row}>
-              {LOOPS.map((d) => (
+              {!landRun && LOOPS.map((d) => (
                 <Pressable key={d} disabled={!pos} accessibilityRole="button" accessibilityLabel={loopLabel(d)} accessibilityState={{ disabled: !pos }} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}
-              <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+              {!landRun && <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
                 <Text style={s.chipText}>Paste place</Text>
-              </Pressable>
+              </Pressable>}
               <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>
             </View>
-            {mode === 'run' && (
-              <>
-                <RunGoal goalM={runGoal} onGoal={setRunGoal} />
-                <View style={s.row}>
-                  <Pressable onPress={startRun} accessibilityRole="button" accessibilityLabel="Start run, no destination" style={[s.chip, s.endBtn]}><Text style={s.endText}>Start run</Text></Pressable>
-                  <Pressable onPress={() => setRunPanel('history')} accessibilityRole="button" accessibilityLabel="Your past runs" style={s.chip}><Text style={s.chipText}>My runs</Text></Pressable>
-                </View>
-              </>
-            )}
+            {mode === 'run' && !land && runSetupBody}
           </>
         )}
         </ScrollView>
