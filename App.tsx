@@ -14,7 +14,7 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
-import { formatDistance, worthSearching, type SearchResult } from './src/core/geocode';
+import { SEARCH_DEBOUNCE_MS, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
@@ -106,6 +106,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [offline, setOffline] = useState(false);
   const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
   const searchFailed = useRef(false), mapFailed = useRef(false);
+  const searchCtl = useRef<AbortController | null>(null);
+  const [sstate, setSstate] = useState<SearchState>(null);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
     const f = describeFailure(e);
@@ -251,14 +253,25 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   }, []);
 
   // Search as you type (after a short pause).
+  // One search for the typed text: a newer one cancels the older request, and the screen always says where it stands.
+  const runSearch = (text: string) => {
+    const tq = text.trim();
+    searchCtl.current?.abort(); const ctl = (searchCtl.current = new AbortController());
+    const id = searchSeq.current.next();
+    setSstate({ q: tq, kind: 'searching' });
+    searchPlaces(text, posRef.current, ctl.signal)
+      .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(withCorrections(r)); setSstate({ q: tq, kind: 'done' }); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
+      .catch((e) => {
+        if (!searchSeq.current.isCurrent(id)) return;
+        if (e instanceof RateLimitedError) { setSstate({ q: tq, kind: 'busy' }); return; }
+        searchFailed.current = true; setSstate({ q: tq, kind: 'failed' });
+        if (isOffline(describeFailure(e))) { setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(text, places)); } else fail(e); // no connection: say so in one line, and Home, Work and recent places that match still show
+      });
+  };
   useEffect(() => {
-    if (!worthSearching(q)) { searchSeq.current.next(); setResults([]); return; }
-    const t = setTimeout(() => {
-      const id = searchSeq.current.next();
-      searchPlaces(q, posRef.current)
-        .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(withCorrections(r)); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
-        .catch((e) => { if (!searchSeq.current.isCurrent(id) || e instanceof RateLimitedError) return; searchFailed.current = true; if (isOffline(describeFailure(e))) { setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(q, places)); } else fail(e); }); // no connection: say so in one line, and Home, Work and recent places that match still show
-    }, 350); // typing retries by itself
+    if (!worthSearching(q)) { searchCtl.current?.abort(); searchSeq.current.next(); setResults([]); setSstate(null); return; }
+    setSstate({ q: q.trim(), kind: 'searching' }); // "Searching…" shows from the first key, not only once the request is out
+    const t = setTimeout(() => runSearch(q), SEARCH_DEBOUNCE_MS); // typing retries by itself
     return () => clearTimeout(t);
   }, [q]);
 
@@ -405,6 +418,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     </View>
   );
   const runTop = running && runSt ? <RunLive st={runSt} weighed={weight !== null} /> : runCard ? <RunSummary rec={runCard.rec} saved={runCard.saved} onDone={closeRunCard} /> : runPanel === 'history' ? <RunHistory runs={runs} rows={rows} onDelete={removeRun} onClose={() => setRunPanel('none')} /> : runPanel === 'weight' ? <WeightEditor weight={weight} onSave={changeWeight} onClose={() => setRunPanel('none')} /> : offer ? <RunInterrupted snap={offer} onResume={resumeRun} onSave={saveOffer} onDiscard={discardOffer} /> : landRun && !navigating && !arrivedCard && !kbd && !results.length && !(resume && !dest) && !pick && !undo ? runSetupBody : null;
+  const searchRow = searchRowText(q, sstate, results.length);
   const runSheet = !!runCard || !!offer || runPanel !== 'none'; // a finish card, history or the weight editor: sideways it has the whole column
   const line = ahead && ahead.length > 1
     ? { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ahead } }
@@ -444,7 +458,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         {!runTop && (<>
         {!navigating && !(land && arrivedCard) && ( // (sideways the arrival card has the column to itself)
           <>
-            <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} autoCorrect={false} returnKeyType="search" disableFullscreenUI />
+            <TextInput style={s.search} accessibilityLabel="Search address or place" placeholder="Search address or place" placeholderTextColor={c.placeholder} value={q} onChangeText={setQ} onSubmitEditing={() => { if (worthSearching(q)) runSearch(q); }} autoCorrect={false} returnKeyType="search" disableFullscreenUI />
+            {!!searchRow && <Text style={s.sub} accessibilityLiveRegion="polite">{searchRow}</Text>}
             {!!results.length && (
               <ScrollView style={{ maxHeight: Math.round(height * 0.5) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator>
             {results.map((r, i) => (
@@ -509,7 +524,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             )}
             <Pressable onPress={() => setArrivedCard(null)} accessibilityRole="button" accessibilityLabel="Done" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Done</Text></Pressable>
           </View>
-        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) || (land && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
+        ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) || (land && !msg) || (searchRow && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}

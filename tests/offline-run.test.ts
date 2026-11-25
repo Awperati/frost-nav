@@ -61,7 +61,7 @@ describe('search with no network', () => {
   });
   it('a saved place is a real choice: it carries its point and name', () => expect(localMatches('caneland', places)[0]).toMatchObject({ title: 'Caneland Central', subtitle: 'Recent', place: { lat: -21.12, lon: 149.18, label: 'Caneland Central' } }));
   it('is wired: no connection shows the line and the local matches, no Retry; Home, Work and recent still show with an empty box', () => {
-    expect(app).toContain('setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(q, places))'); expect(app).toContain('places.recent.slice(0, 5)');
+    expect(app).toContain('setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(text, places))'); expect(app).toContain('places.recent.slice(0, 5)');
   });
 });
 

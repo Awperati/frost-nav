@@ -18,6 +18,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 async function callJson(url: string, init: RequestInit, timeoutMs: number): Promise<{ res: Response; body: any }> {
   const ctl = new AbortController();
+  if (init.signal) { if (init.signal.aborted) ctl.abort(); else init.signal.addEventListener('abort', () => ctl.abort()); } // the caller can cancel too (a newer search replaces an older one)
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { ...init, signal: ctl.signal });
@@ -66,8 +67,8 @@ export async function fetchLimits(route: Route): Promise<SpeedLimit[]> {
 }
 
 /** Address and place search (Photon behind our login), biased toward where you are. */
-export async function searchPlaces(q: string, near: Place | null): Promise<SearchResult[]> {
-  const { res, body } = await callJson(buildSearchUrl(config.search, q, near), { headers: authHeader() }, 8000);
+export async function searchPlaces(q: string, near: Place | null, signal?: AbortSignal): Promise<SearchResult[]> {
+  const { res, body } = await callJson(buildSearchUrl(config.search, q, near), { headers: authHeader(), signal }, 8000);
   return res.ok ? rankByDistance(mapPhoton(body), near) : [];
 }
 

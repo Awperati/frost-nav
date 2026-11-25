@@ -15,3 +15,5 @@ What's new in 0.1.14 (DRAFT, not released)
 This is a new app file (it adds file storage and a sound). Obtainium installs it over 0.1.13 as usual. Arm64 phones only. Same signing key as 0.1.13.
 
 (Version bump: scripts/release.sh 0.1.14 sets the version and versionCode 114 in app.json when it builds. Nothing was bumped by hand.)
+
+Search: while you type, the line under the box now says "Searching…", and when nothing matches it says "No places found for …" with a hint instead of showing nothing. The search waits 300 ms after your last key, drops the older request when you type more, and Enter searches at once. (Business names that are not in our map data, such as "Mackay Psychiatry Group", are still not found. Try the street or suburb.)

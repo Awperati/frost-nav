@@ -44,7 +44,7 @@ describe('sideways with the keyboard', () => {
     expect(app).toContain('returnKeyType="search" disableFullscreenUI />');
     expect(app).toContain("Keyboard.addListener('keyboardDidShow', (e) => setKbdH(Math.max(1, Math.round(e.endCoordinates.height))))"); expect(app).toContain("Keyboard.addListener('keyboardDidHide', () => setKbdH(0))");
     expect(app).toContain("<View style={[s.bottom, land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }, land ?");
-    expect(app).toContain('(results.length && !msg) || (land && !msg) ? null :');
+    expect(app).toContain('(results.length && !msg) || (land && !msg) || (searchRow && !msg) ? null :');
     expect(app).toContain("land && (kbd || results.length > 0 || !!arrivedCard || !!pick || !!undo || (!!resume && !dest) || runSheet) && { display: 'none' }"); expect(app).toContain('maxHeight: Math.max(120, height - 30 - LANDSCAPE_CREDIT_H - (kbd ? kbdH + 32 : results.length > 0 || arrivedCard || pick || undo || (resume && !dest) || runSheet ? 0 : bottomH - 18))'); // results get the whole column
   });
 });

@@ -10,6 +10,19 @@ export function buildSearchUrl(base: string, q: string, near?: Place | null, lim
 }
 /** Too short to be worth a request (saves server work while typing). */
 export const worthSearching = (q: string) => q.trim().length >= 3;
+/** Search starts this long after the last key (typing again restarts the wait). */
+export const SEARCH_DEBOUNCE_MS = 300;
+/** Where the search for the typed text stands. `q` is the text it is for. */
+export type SearchState = { q: string; kind: 'searching' | 'done' | 'busy' | 'failed' } | null;
+/** The one line under the box while there is nothing else to say: never a blank screen. Null = nothing to add (short text, results, or an error message already shows). */
+export function searchRowText(q: string, st: SearchState, resultCount: number): string | null {
+  const t = q.trim();
+  if (!worthSearching(t) || !st || st.q !== t) return null;
+  if (st.kind === 'searching') return 'Searching…';
+  if (st.kind === 'busy') return 'Lots of searches just now. One moment…';
+  if (st.kind === 'done' && resultCount === 0) return `No places found for “${t}”. Check the spelling, or try the street or suburb.`;
+  return null;
+}
 
 export function mapPhoton(resp: any): SearchResult[] {
   const out: SearchResult[] = [];

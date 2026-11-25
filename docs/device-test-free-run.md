@@ -14,3 +14,4 @@ Before: install the 0.1.14 test APK, allow Location "all the time or while using
 10. Delete: in My runs delete one run. Its route goes, but the Lifetime totals do not go down, and it shows under "Older runs".
 
 Write down anything that looks wrong with the step number.
+11. Search while typing (owner bug 2026-11-25): on the home screen type "Mackay Psychiatry Group". Within about a second the line "Searching…" shows, then either results or "No places found for “Mackay Psychiatry Group”. Check the spelling, or try the street or suburb." The screen is never blank. Type "mackay base" and results appear without pressing Enter. Keep typing fast: only the last word's results show. Press Enter on the keyboard: it searches at once. Turn on airplane mode and type: you see the "No connection" line, as before.
