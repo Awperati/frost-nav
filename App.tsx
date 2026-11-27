@@ -35,7 +35,7 @@ import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation
 import { setSensorLocation, watchCompass } from './src/headingSensor';
 import { formatTrip, movedOff } from './src/core/arrival';
 import { remainingLine } from './src/core/puck';
-import { gpsPlan } from './src/core/gps';
+import { gpsPlan, screenStaysOn } from './src/core/gps';
 import { NoticeThrottle, noticeText } from './src/core/tripNotice';
 import { askNotificationPermission, tripService } from './src/tripService';
 import PuckLayers from './src/PuckLayers';
@@ -360,6 +360,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => { initVoice().then(setVoiceMuted); }, []);
   const toggleVoice = () => { const m = !voiceMuted; setVoiceMuted(m); setMuted(m); };
   const navigating = !!route;
+  useEffect(() => {
+    tripService.keepScreenOn(screenStaysOn(navigating, mode, appActive));
+    return () => tripService.keepScreenOn(false);
+  }, [navigating, mode, appActive]);
   const drPoint = drAlong !== null && route && tracker.current && prog?.state === 'on' ? pointAlong(route.shape, tracker.current.cum, drAlong) : null; // no fix lately: the arrow is carried along the route
   const shown = drPoint ?? (pos && navigating && prog?.state === 'on' ? prog.snapped : pos); // while on the route the dot and camera sit on the line
   const kmh = Math.round(speed.current * 3.6);
