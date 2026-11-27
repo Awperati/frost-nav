@@ -28,5 +28,7 @@ From inside the container, from Mackay: first searches after the restart 30-970 
 Method (no root, no reboot, nothing restarted): `python3` on the Pi opens geocode.db, geocode-cat.db and vocab.txt read-only and calls `os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)`, which drops only those files from the Linux page cache (buff/cache fell from 2225 to 1360 MB), then the searches run inside the geocoder container. The geocoder's own small SQLite cache stays, so this is slightly kinder than a reboot.
 Two runs, first search of each, from Mackay: most 18-430 ms; "49 bridge road" 926-937 ms; "psychologist" 815-826 ms. 0 restarts, no out-of-memory.
 
-## Ranking changes waiting for a Pi rebuild (e32d5b7)
+## Ranking changes (e32d5b7), on the Pi since 27 Nov (geocoder rebuilt from cbdd9e5, owner approved)
 src/core.ts and src/categories.ts: a town above its own station ("ballarat"); a place filed twice listed once ("Blooms The Chemist"); psychiatry places first for "psychiatrist"; numbered searches look near you first again (a lost backslash had switched that off, so "49 bridge road" scanned the whole country).
+
+After the rebuild, same cold method: "49 bridge road" 305 ms (was about 930), warm 16 ms; others 34-660 ms cold, 3-25 ms warm. Rollback image: frost-nav-geocoder:rollback-2026-11-27b (old source: app/geocoder.bak-2026-11-27b).
