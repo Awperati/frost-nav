@@ -299,8 +299,9 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     && km(near.lat, near.lon, r.lat, r.lon) <= STREET_NEAR_KM);
   if (near && !exactNearby && noNum.length && noNum.length < toks.length) {
     const streetText = noNum.join(' ');
-    for (const r of nearRows(matchFor(noNum))) {
-      if (r.hn === "" && tokens(r.street).join(" ").includes(streetText) && (!r.name || tokens(r.name).join(" ") === tokens(r.street).join(" "))) { rows.push(r); streetIds.add(r.id); }
+    const found = nearRows(matchFor(noNum)); // (the road may already be in the rows, found by the number-less attempt: it counts as the street too)
+    for (const r of [...rows, ...found]) {
+      if (r.hn === "" && tokens(r.street).join(" ").includes(streetText) && (!r.name || tokens(r.name).join(" ") === tokens(r.street).join(" "))) { if (found.includes(r)) rows.push(r); streetIds.add(r.id); }
     }
   }
   const lq = toks.join(' ');
@@ -323,7 +324,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     // address is more than STREET_NEAR_KM away, the same street near you (no such number there) comes first.
     const best = hits.reduce((m, h) => Math.max(m, h.quality), 0);
     const good = (h: Hit) => !h.streetOnly && h.quality >= best - GOOD_MARGIN;
-    const exactNear = hits.some((h) => good(h) && h.distKm! <= STREET_NEAR_KM);
+    const exactNear = hits.some((h) => good(h) && h.quality >= 1.5 && h.distKm! <= STREET_NEAR_KM); // something that really reads as what was typed, not just the best of weak matches
     const streetFirst = (h: Hit) => !!h.streetOnly && h.distKm! <= STREET_NEAR_KM && !exactNear;
     // Brands and categories ("bunnings", "pharmacy"): when no good match is within 50 km, the ones that name it within 25 km come first.
     // Exact places such as a city ("sydney") stay pinned first wherever they are.

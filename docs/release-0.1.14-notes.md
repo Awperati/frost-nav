@@ -5,7 +5,7 @@ What's new in 0.1.14
 - While you run you see time, distance, pace now, average pace and calories (an estimate, always "about"; add your weight under Menu > My weight for calories, it stays on your phone). Your route is drawn and tracked with the screen off.
 - A summary card at the end. My runs keeps your newest 30 runs with their route; older runs keep their numbers and still count in your lifetime totals and bests. Everything stays on your phone.
 - If the app is closed in the middle of a run you can carry on, save it or drop it.
-- Search: while you type it now says "Searching…", and "No places found for …" with a hint instead of showing nothing. Enter searches at once.
+- Search: while you type it now says "Searching…", and "No places found for …" with a hint instead of showing nothing. Enter searches at once. If a search fails it says why and offers Retry; if the server is busy it tries again by itself.
 - Business places: search now knows about a million more shops, clinics and services (for example dentists in Mackay). The map credit line and Menu > Business data licence name Overture Maps Foundation (CDLA-Permissive-2.0).
 - Run mode has one set of distance buttons, and the run setup sits on its own panel, upright and sideways.
 

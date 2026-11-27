@@ -12,6 +12,8 @@ export function buildSearchUrl(base: string, q: string, near?: Place | null, lim
 export const worthSearching = (q: string) => q.trim().length >= 3;
 /** Search starts this long after the last key (typing again restarts the wait). */
 export const SEARCH_DEBOUNCE_MS = 300;
+/** The server said "too many": wait as long as it asks, between 2 and 15 seconds, then search again. */
+export const busyWaitMs = (retryAfterS: number) => Math.min(15, Math.max(2, retryAfterS || 5)) * 1000;
 /** Where the search for the typed text stands. `q` is the text it is for. */
 export type SearchState = { q: string; kind: 'searching' | 'done' | 'busy' | 'failed' } | null;
 /** The one line under the box while there is nothing else to say: never a blank screen. Null = nothing to add (short text, results, or an error message already shows). */

@@ -14,7 +14,7 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
-import { SEARCH_DEBOUNCE_MS, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
+import { SEARCH_DEBOUNCE_MS, busyWaitMs, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
@@ -107,6 +107,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const searchSeq = useRef(new Latest()), routeSeq = useRef(new Latest()); // on a weak signal an old reply can arrive after a newer one: it must not win
   const searchFailed = useRef(false), mapFailed = useRef(false);
   const searchCtl = useRef<AbortController | null>(null);
+  const searchWait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); // the "busy, trying again" timer
   const [sstate, setSstate] = useState<SearchState>(null);
   // One plain message, a Retry button when trying again can help, and the sign-in screen when the login is gone.
   const fail = (e: unknown, again?: () => void) => {
@@ -256,6 +257,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // One search for the typed text: a newer one cancels the older request, and the screen always says where it stands.
   const runSearch = (text: string) => {
     const tq = text.trim();
+    clearTimeout(searchWait.current);
     searchCtl.current?.abort(); const ctl = (searchCtl.current = new AbortController());
     const id = searchSeq.current.next();
     setSstate({ q: tq, kind: 'searching' });
@@ -263,12 +265,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       .then((r) => { if (!searchSeq.current.isCurrent(id)) return; setResults(withCorrections(r)); setSstate({ q: tq, kind: 'done' }); if (searchFailed.current) { searchFailed.current = false; setMsg(''); setRetry(null); } }) // the signal is back: the old complaint goes
       .catch((e) => {
         if (!searchSeq.current.isCurrent(id)) return;
-        if (e instanceof RateLimitedError) { setSstate({ q: tq, kind: 'busy' }); return; }
+        if (e instanceof RateLimitedError) { setSstate({ q: tq, kind: 'busy' }); searchWait.current = setTimeout(() => { if (searchSeq.current.isCurrent(id)) runSearch(text); }, busyWaitMs(e.retryAfterS)); return; } // try again by itself: the line must not sit there for ever
         searchFailed.current = true; setSstate({ q: tq, kind: 'failed' });
-        if (isOffline(describeFailure(e))) { setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(text, places)); } else fail(e); // no connection: say so in one line, and Home, Work and recent places that match still show
+        if (isOffline(describeFailure(e))) { setMsg(OFFLINE_SEARCH); setRetry(null); setResults(localMatches(text, places)); } else { setResults([]); fail(e, () => runSearch(text)); } // no connection: say so in one line, and Home, Work and recent places that match still show; any other failure: no old list under the new words, and a Retry
       });
   };
   useEffect(() => {
+    clearTimeout(searchWait.current);
     if (!worthSearching(q)) { searchCtl.current?.abort(); searchSeq.current.next(); setResults([]); setSstate(null); return; }
     setSstate({ q: q.trim(), kind: 'searching' }); // "Searching…" shows from the first key, not only once the request is out
     const t = setTimeout(() => runSearch(q), SEARCH_DEBOUNCE_MS); // typing retries by itself

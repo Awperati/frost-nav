@@ -3,6 +3,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 export const CATEGORIES: Record<string, string[]> = {
+  mechanic: ['amenity:automotive_repair', 'shop:car_repair', 'amenity:auto_electrical_repair', 'craft:mechanic'], mechanics: ['amenity:automotive_repair', 'shop:car_repair', 'amenity:auto_electrical_repair', 'craft:mechanic'],
+  vet: ['amenity:veterinary', 'amenity:veterinarian'], vets: ['amenity:veterinary', 'amenity:veterinarian'], veterinary: ['amenity:veterinary', 'amenity:veterinarian'],
   hospital: ['amenity:hospital', 'healthcare:hospital'],
   pharmacy: ['amenity:pharmacy', 'healthcare:pharmacy', 'shop:chemist'], chemist: ['amenity:pharmacy', 'healthcare:pharmacy', 'shop:chemist'],
   petrol: ['amenity:fuel'], servo: ['amenity:fuel'], fuel: ['amenity:fuel'], 'petrol station': ['amenity:fuel'], 'service station': ['amenity:fuel'], 'gas station': ['amenity:fuel'],

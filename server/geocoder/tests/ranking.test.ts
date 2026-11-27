@@ -63,3 +63,17 @@ describe('a typed house number', () => {
     expect(search(db, '49 bridge road', { lat: -33.8, lon: 151.1 })[0].locality).toBe('Hornsby');
   });
 });
+
+describe('found by the sweep of 33 small towns', () => {
+  const near = { lat: -30.51, lon: 151.67 };
+  const e = (o: Partial<Doc>): Doc => d({ lat: -30.5101, lon: 151.6701, ...o });
+  it('"mechanic" and "vet" list the nearest ones, not a far place named exactly that', () => {
+    const db = mk([e({ name: 'Mechanic', kind: 'amenity:automotive_repair', lat: -16.9, lon: 145.7 }), e({ name: 'Highland Motors', kind: 'amenity:automotive_repair' }), e({ name: 'Armidale Veterinary Hospital', kind: 'amenity:veterinarian' }), e({ name: 'Vetiver Street', street: 'Vetiver Street', kind: 'highway:residential', lat: -20, lon: 148 })]);
+    expect(search(db, 'mechanic', near)[0].name).toBe('Highland Motors'); expect(search(db, 'vet', near)[0].name).toBe('Armidale Veterinary Hospital');
+  });
+  it('a house number that exists nowhere gives the street near you first, saying the number was not found', () => {
+    const db = mk([e({ name: 'Beardy Barber Shop', street: 'Marsh Street', hn: '90', kind: 'amenity:barber', lat: -30.51, lon: 151.67 }), e({ name: 'Best & Less', street: 'Beardy Street', hn: '115', kind: 'shop:clothing_store' }), e({ name: 'Beardy Street', street: 'Beardy Street', kind: 'highway:residential', lat: -30.512, lon: 151.668 })]);
+    const r = search(db, '10 Beardy Street', near);
+    expect(r[0]).toMatchObject({ name: 'Beardy Street', missingNumber: '10' });
+  });
+});
