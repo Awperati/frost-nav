@@ -76,6 +76,12 @@ describe('found by the sweep of 33 small towns', () => {
     const r = search(db, '10 Beardy Street', near);
     expect(r[0]).toMatchObject({ name: 'Beardy Street', missingNumber: '10' });
   });
+  it('the same typed from far away gives the street too, not shops on it; a number that does exist somewhere still wins', () => {
+    const docs = [e({ name: 'Burger Bar', street: 'Beardy Street', hn: '110', kind: 'amenity:restaurant', imp: 0.5 }), e({ name: 'Beardy Street', street: 'Beardy Street', kind: 'highway:residential', lat: -30.512, lon: 151.668 })];
+    const sydney = { lat: -33.87, lon: 151.21 };
+    expect(search(mk(docs), '10 Beardy Street', sydney)[0]).toMatchObject({ name: 'Beardy Street', missingNumber: '10' });
+    expect(search(mk([...docs, e({ hn: '10', street: 'Beardy Street', kind: 'place:house' })]), '10 Beardy Street', sydney)[0]).toMatchObject({ hn: '10', street: 'Beardy Street' });
+  });
 });
 
 describe('a remote place with more of the kind in the country than one query reads', () => {

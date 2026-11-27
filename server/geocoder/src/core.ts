@@ -325,7 +325,9 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     const best = hits.reduce((m, h) => Math.max(m, h.quality), 0);
     const good = (h: Hit) => !h.streetOnly && h.quality >= best - GOOD_MARGIN;
     const exactNear = hits.some((h) => good(h) && h.quality >= 1.5 && h.distKm! <= STREET_NEAR_KM); // something that really reads as what was typed, not just the best of weak matches
-    const streetFirst = (h: Hit) => !!h.streetOnly && h.distKm! <= STREET_NEAR_KM && !exactNear;
+    // a number that is nowhere, on a street that is not near you: still the street, not shops that happen to be on it
+    const streetElsewhere = !hits.some((h) => h.streetOnly && h.distKm! <= STREET_NEAR_KM) && !hits.some((h) => good(h) && h.quality >= 1.5);
+    const streetFirst = (h: Hit) => !!h.streetOnly && !exactNear && (h.distKm! <= STREET_NEAR_KM || streetElsewhere);
     // Brands and categories ("bunnings", "pharmacy"): when no good match is within 50 km, the ones that name it within 25 km come first.
     // Exact places such as a city ("sydney") stay pinned first wherever they are.
     const pinned = hits.some((h) => h.quality >= 4 && PINNED.has(h.kind.split(':')[0]));
