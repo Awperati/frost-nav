@@ -1,0 +1,12 @@
+What's new in 0.1.14
+
+- Free run: pick Run, choose a distance (0.5 to 21 km, or tap 2, 5 or 10 km) and tap Start run. No destination needed.
+- The distance you pick is the whole run. At half of it a chime plays and a voice says "Halfway. Time to turn around." At the full distance you hear "You have reached your goal. Well done."
+- While you run you see time, distance, pace now, average pace and calories (an estimate, always "about"; add your weight under Menu > My weight for calories, it stays on your phone). Your route is drawn and tracked with the screen off.
+- A summary card at the end. My runs keeps your newest 30 runs with their route; older runs keep their numbers and still count in your lifetime totals and bests. Everything stays on your phone.
+- If the app is closed in the middle of a run you can carry on, save it or drop it.
+- Search: while you type it now says "Searching…", and "No places found for …" with a hint instead of showing nothing. Enter searches at once.
+- Business places: search now knows about a million more shops, clinics and services (for example dentists in Mackay). The map credit line and Menu > Business data licence name Overture Maps Foundation (CDLA-Permissive-2.0).
+- Run mode has one set of distance buttons, and the run setup sits on its own panel, upright and sideways.
+
+Obtainium installs it over 0.1.13 as usual. Arm64 phones only. Same signing key as 0.1.13.
