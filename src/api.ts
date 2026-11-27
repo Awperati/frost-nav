@@ -3,10 +3,10 @@ import { authHeader } from './auth';
 import type { Mode, Place } from './core/intents';
 import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './core/geocode';
 import { addressesUrl, parseAddresses, type Box, type Pt } from './core/houseLabels';
-import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
+import { buildTraceRequest, mapSpeedLimits, tracePieces, type SpeedLimit } from './core/progress';
 import { COSTING, buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
-import { PlainError, RateLimitedError, TimeoutError, fromFetchError, fromStatus } from './core/failure';
+import { AuthError, PlainError, RateLimitedError, TimeoutError, fromFetchError, fromStatus } from './core/failure';
 import { searchLoop } from './core/loop';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -62,8 +62,17 @@ export function fetchLoop(start: Place, targetM: number, headingDeg: number, mod
 
 /** Speed limits along a driving route (Valhalla trace_attributes). Best effort: no data means no sign. */
 export async function fetchLimits(route: Route): Promise<SpeedLimit[]> {
-  const { res, body } = await postJson(config.trace, buildTraceRequest(route.shape), 15000);
-  return res.ok ? mapSpeedLimits(body) : [];
+  const out: SpeedLimit[] = [];
+  for (const piece of tracePieces(route.shape)) { // very long drives are asked in pieces (the router has a size limit)
+    try {
+      const { res, body } = await postJson(config.trace, buildTraceRequest(piece.shape), 15000);
+      if (res.ok) out.push(...mapSpeedLimits(body).map((l) => ({ ...l, fromIndex: l.fromIndex + piece.from, toIndex: l.toIndex + piece.from })));
+    } catch (e) {
+      if (!out.length || e instanceof AuthError) throw e;
+      break; // keep the limits already read
+    }
+  }
+  return out;
 }
 
 /** Address and place search (Photon behind our login), biased toward where you are. */

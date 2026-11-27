@@ -204,6 +204,23 @@ export function mapSpeedLimits(resp: any): SpeedLimit[] {
     .filter((e) => typeof e.speed_limit === 'number' && e.speed_limit > 0 && e.speed_limit < 255)
     .map((e) => ({ fromIndex: e.begin_shape_index, toIndex: e.end_shape_index, kph: e.speed_limit }));
 }
+/** The router refuses a speed-limit question over 1000 km or 16000 points: stay under both. */
+export const TRACE_MAX_KM = 900, TRACE_MAX_POINTS = 15000;
+/** The route cut into pieces the router will answer; each starts on the last point of the one before (`from` = its index in the route). */
+export function tracePieces(shape: [number, number][]): { from: number; shape: [number, number][] }[] {
+  const cum = cumulative(shape), out: { from: number; shape: [number, number][] }[] = [];
+  let from = 0;
+  for (let i = 1; i < shape.length; i++) {
+    if (i - from + 1 > TRACE_MAX_POINTS || cum[i] - cum[from] > TRACE_MAX_KM * 1000) {
+      if (i - 1 > from) { out.push({ from, shape: shape.slice(from, i) }); from = i - 1; }
+    }
+  }
+  out.push({ from, shape: from === 0 ? shape : shape.slice(from) });
+  return out;
+}
+/** How many points an encoded line holds (each point is two numbers; the last character of a number is below 95). */
+export const decodeCount = (encoded: string): number => { let ends = 0; for (let i = 0; i < encoded.length; i++) if (encoded.charCodeAt(i) < 95) ends++; return ends / 2; };
+
 export function buildTraceRequest(shape: [number, number][]) {
   return { encoded_polyline: encodePolyline6(shape), costing: 'auto', shape_match: 'edge_walk', filters: { attributes: ['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } };
 }
