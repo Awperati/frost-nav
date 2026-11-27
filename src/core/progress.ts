@@ -101,6 +101,8 @@ export class RouteTracker {
 
   get totalM() { return this.cum[this.cum.length - 1] ?? 0; }
 
+  /** How far along the route you last were while on it. */
+  get alongM() { return this.along; }
   /** nowMs is the time of this GPS fix; when given, being off route must also last offRouteSec. courseDeg is the way you are travelling (the fused heading) when it can be trusted: a clear, steady disagreement with the road is a quick off-route call. */
   update(p: Place, nowMs?: number, speedMs?: number | null, courseDeg?: number | null): Progress {
     // look near where you were last (a little behind, a window ahead); only when nothing on the route is close, look along the whole rest of it (after a tunnel)

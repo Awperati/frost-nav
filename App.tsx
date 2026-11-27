@@ -12,6 +12,7 @@ import { c, radius, space } from './src/theme';
 import { FOLLOW, GNAF_CREDIT, GNAF_LICENCE_URL, OSM_CREDIT, OVERTURE_CREDIT, OVERTURE_LICENCE_URL, ROUTE_COLOR, ROUTE_GLOW, navyStyle } from './src/mapStyle';
 import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
+import { loopRejoin } from './src/core/loop';
 import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
 import { SEARCH_DEBOUNCE_MS, autoPick, busyWaitMs, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
@@ -327,9 +328,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
       gate.current.start();
-      const end = route.shape[route.shape.length - 1];
       say('Rerouting.', true);
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, dest ?? { lat: end[1], lon: end[0] }], mode)
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
         .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
         .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();

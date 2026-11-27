@@ -33,6 +33,17 @@ export function loopWaypoints(start: Place, targetM: number, headingDeg = 0, poi
   pts.push(start);
   return pts;
 }
+/** Past this far ahead the way back onto a loop starts; points then follow about every LOOP_VIA_M of what is left. */
+const LOOP_SKIP_M = 120, LOOP_VIA_M = 300, LOOP_HOME_M = 250;
+/** Off a loop: where to route through. Points of the loop still ahead of `alongM`, then its end (where it began). Asking for the end alone is the short cut home. */
+export function loopRejoin(shape: [number, number][], cum: number[], alongM: number): Place[] {
+  const pt = (c: [number, number]): Place => ({ lat: c[1], lon: c[0] }), end = pt(shape[shape.length - 1]);
+  const from = alongM + LOOP_SKIP_M, left = cum[cum.length - 1] - from;
+  if (!(left > LOOP_HOME_M)) return [end];
+  const n = Math.min(16, Math.max(3, Math.round(left / LOOP_VIA_M))) // (tried on the real router: 300 m keeps 92 to 100% of what was left, 800 m as little as 31%);
+  const via = Array.from({ length: n }, (_, k) => { const want = from + (left * k) / n; return pt(shape[cum.findIndex((m) => m >= want)]); });
+  return [...via, end];
+}
 /** New scale after a measured route: moves the circle so the next try lands near the target. */
 export function correctScale(scale: number, targetM: number, routedM: number): number {
   if (!(routedM > 0)) return scale;
