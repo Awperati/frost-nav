@@ -125,7 +125,7 @@ export class RouteTracker {
       } else if (wide.distFromRouteM < s.distFromRouteM) s = wide;
     } else this.jumpTo = null;
     const rawRemainingM = Math.max(0, this.totalM - s.alongM);
-    const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? null;
+    const next = this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > s.alongM + 3) ?? this.route.maneuvers.filter((m) => m.type !== 1).pop() ?? null; // (in the last 3 m the arrival is still what comes next)
     const rawToNextM = next ? this.cum[next.shapeStart] - s.alongM : rawRemainingM;
     const after = next ? this.route.maneuvers.find((m) => m.type !== 1 && this.cum[m.shapeStart] > this.cum[next.shapeStart] + 3) ?? null : null;
     const last = this.route.shape[this.route.shape.length - 1];
