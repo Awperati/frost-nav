@@ -27,7 +27,6 @@ import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
-import { parseFlashLink, pickupVisited } from './src/core/flash';
 import { parseIncoming, pasted, type Mode, type Place } from './src/core/intents';
 import { loadFirst } from './src/core/loadFirst';
 import { LANDSCAPE_CREDIT_H, cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
@@ -96,7 +95,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const resetPin = () => { if (!dest) return; const n = resetCorrection(corrections, dest); storeCorrections(n); setDest(applyCorrection(dest, n)); setMoveOpen(false); };
   const slotName = (slot: 'home' | 'work') => (slot === 'home' ? 'Home' : 'Work');
   const startSaving = (slot: 'home' | 'work') => { setSaving(slot); setMsg(`Search a place to save as ${slotName(slot)}`); };
-  const chooseDest = (p: Place) => { setQ(''); setResults([]); setPickup(null); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(applyCorrection(p, corrRef.current)); };
+  const chooseDest = (p: Place) => { setQ(''); setResults([]); if (saving) { updatePlaces((s) => setSlot(s, saving, p)); setSaving(null); setMsg(''); } setDest(applyCorrection(p, corrRef.current)); };
   // Long-press a saved place: Remove (and Change for Home/Work). Remove can be undone for a few seconds.
   const [pick, setPick] = useState<PlaceRef | null>(null);
   const [undo, setUndo] = useState<{ prev: PlacesState; label: string } | null>(null);
@@ -129,12 +128,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [route, setRoute] = useState<Route | null>(null);
   const [msg, setMsg] = useState('Waiting for GPS');
   const [dest, setDest] = useState<Place | null>(null);
-  const [pickup, setPickup] = useState<Place | null>(null); // set by a Flash link: route starts here, not at the GPS fix
   useEffect(() => { if (dest) updatePlaces((s) => addRecent(s, dest)); }, [dest]);
   // A trip that was on the screen when Android killed the app: offer to carry on (see core/trip.ts). Nothing is offered while a trip or destination is already set.
   const [resume, setResume] = useState<TripRecord | null>(null);
   useEffect(() => { loadTrip().then((t) => setResume((cur) => cur ?? t)); }, []);
-  const resumeTrip = () => { if (!resume) return; setMode(resume.mode); setPickup(null); setDest(resume.dest); setResume(null); };
+  const resumeTrip = () => { if (!resume) return; setMode(resume.mode); setDest(resume.dest); setResume(null); };
   const dismissResume = () => { setResume(null); clearTrip(); };
   const said = useRef(new Set<string>());
   const posRef = useRef<Place | null>(null);
@@ -235,22 +233,20 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     return () => { gone = true; sub?.remove(); compass?.remove(); stopCompass?.(); };
   }, [planKey]);
 
-  // Incoming links: geo:, google.navigation:, shares and the Flash pickup -> drop-off link.
+  // Incoming links: geo:, google.navigation: and shares.
   useEffect(() => {
     const handle = async (url: string | null) => {
       if (!url) return;
       try {
-        const flash = parseFlashLink(url);
-        if (flash) { setMode(flash.mode); setPickup(flash.pickup); setDest(flash.dropoff); return; }
         const req = parseIncoming(url);
-        if (req?.dest) { setMode(req.mode); setPickup(null); setDest(req.dest); }
+        if (req?.dest) { setMode(req.mode); setDest(req.dest); }
         else if (req?.query) {
           const r = await searchPlaces(req.query, posRef.current);
           const best = autoPick(r);
-          if (best) { setMode(req.mode); setPickup(null); setDest(applyCorrection(best.place, corrRef.current)); }
+          if (best) { setMode(req.mode); setDest(applyCorrection(best.place, corrRef.current)); }
           else if (!r[0]) setMsg(`No match for ${req.query}`);
           else if (tracker.current) setMsg(`${r[0].title}: ${r[0].inexact}. Your trip is unchanged.`);
-          else { setMode(req.mode); setPickup(null); setDest(null); setMsg(''); setQ(req.query); } // not the address asked for: show the list and let the person pick
+          else { setMode(req.mode); setDest(null); setMsg(''); setQ(req.query); } // not the address asked for: show the list and let the person pick
         }
       } catch (e) { fail(e); }
     };
@@ -286,17 +282,16 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Route to a destination whenever we have both ends.
   useEffect(() => {
-    const from = pickup ?? pos;
+    const from = pos;
     if (!from || !dest) return;
     const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], mode).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); };
     go();
-  }, [dest, pickup, mode, pos === null]);
+  }, [dest, mode, pos === null]);
 
   // New route: start tracking it, and (driving) fetch the speed limits along it.
   const tracker = useRef<RouteTracker | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
-  const visited = useRef<Place | null>(null); // the Flash pickup you have been to
   const gate = useRef(new RerouteGate()), lastPromptAt = useRef(0); // when the voice last spoke a turn
   // With no GPS fix for a few seconds the arrow keeps going along the route at the last speed (core/deadReckon.ts), and eases back when fixes return.
   const dr = useRef(new DeadReckoner(0)), [drAlong, setDrAlong] = useState<number | null>(null);
@@ -316,7 +311,6 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (!pos || !route || !t) return;
     const p = t.update(pos, Date.now(), speed.current, speed.current > 5 ? fuser.current.read(Date.now()).heading : null); // (a course only while moving: the fuser holds the GPS course then)
     setProg(p);
-    if (pickup && visited.current !== pickup && pickupVisited(pos, pickup, route.shape, t.cum, route.maneuvers, t.alongM, p.state === 'on')) visited.current = pickup;
     if (p.state === 'on') dr.current.fix(p.alongM, speed.current, Date.now(), limitAt(limits, p.index));
     if (p.state === 'arrived') {
       say('You have arrived', true); // spoken once (the tracker reports arrival once), and not at all when Voice is off
@@ -324,15 +318,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       const trip = formatTrip(tripStart.current ? (Date.now() - tripStart.current) / 1000 : route.timeS);
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null; clearTrip();
-      tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
+      tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setMsg(''); setRetry(null);
       setArrivedCard({ label, trip, note: roadEndsNote(route), place: dest, at: posRef.current ?? pos }); tripEnded();
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
       gate.current.start();
       say('Rerouting.', true);
-      const via = pickup && visited.current !== pickup ? [{ ...pickup, stop: true }] : []; // not at the Flash pickup yet: there first
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [...via, dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
         .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
         .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();
@@ -370,7 +363,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const lim = prog ? limitAt(limits, prog.index) : null;
   const over = overLimit(kmh, lim);
   const endTripRef = useRef<() => void>(() => {});
-  const endTrip = () => { tripStart.current = null; clearTrip(); tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMenuOpen(false); setMsg(''); tripEnded(); };
+  const endTrip = () => { tripStart.current = null; clearTrip(); tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setMenuOpen(false); setMsg(''); tripEnded(); };
   endTripRef.current = endTrip;
 
   // While a trip is on, a foreground service keeps the GPS fixes coming with the screen off, and shows the next turn with a Stop button. It ends with the trip (End, arrival) and with the app.
@@ -618,7 +611,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             </View>
             <View style={s.row}>
               {mode !== 'run' && LOOPS.map((d) => (
-                <Pressable key={d} disabled={!pos} accessibilityRole="button" accessibilityLabel={loopLabel(d)} accessibilityState={{ disabled: !pos }} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); setPickup(null); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
+                <Pressable key={d} disabled={!pos} accessibilityRole="button" accessibilityLabel={loopLabel(d)} accessibilityState={{ disabled: !pos }} onPress={() => { if (!pos) return; const lm: Mode = mode === 'drive' ? 'run' : mode; setMode(lm); const go = () => { const id = routeSeq.current.next(); fetchLoop(pos, d, heading, lm).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setDest(null); setMsg(''); setRetry(null); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); }; go(); }} style={s.chip}>
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}

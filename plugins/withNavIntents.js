@@ -1,5 +1,5 @@
 // Adds the Android intent filters other apps use to hand us a destination:
-// geo:, google.navigation:, the Share sheet (text/plain) and our own frostnav:// link (the scheme itself is added by Expo).
+// geo:, google.navigation: and the Share sheet (text/plain).
 // It deliberately does NOT claim another app's own scheme (no waze://).
 const { withAndroidManifest } = require('expo/config-plugins');
 const { addConfigChanges } = require('./configChanges');

@@ -1,5 +1,5 @@
-// The Flash look: dark navy with ice blue. Colours follow the Frost suite palette (Frost Technology/branding/PALETTE.md),
-// unless the owner changes it. The courier app copies this file and src/screens/ui.tsx as they are (docs/theme.md).
+// The Frost look: dark navy with ice blue. Colours follow the Frost suite palette (Frost Technology/branding/PALETTE.md),
+// unless the owner changes it.
 
 /** Colours. Text on navy is ice; text on an ice-blue button is navy. */
 export const c = {

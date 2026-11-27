@@ -64,6 +64,6 @@ describe('the app wires it up', () => {
   it('saves the trip whenever a route is set (a new trip, a reroute, a loop)', () => expect(app).toMatch(/if \(route\) \{[^}]*saveTrip\(makeTrip\(mode, dest \?\? route\.target/));
   it('forgets it when the trip ends by End, by arrival or when you say no thanks', () => { expect(app.match(/clearTrip\(\)/g)?.length).toBeGreaterThanOrEqual(3); });
   it('offers the resume only when no trip or destination is on the screen, and resumes from where you are now', () => {
-    expect(app).toContain('!!resume && !navigating && !dest'); expect(app).toContain('setMode(resume.mode); setPickup(null); setDest(resume.dest);');
+    expect(app).toContain('!!resume && !navigating && !dest'); expect(app).toContain('setMode(resume.mode); setDest(resume.dest);');
   });
 });

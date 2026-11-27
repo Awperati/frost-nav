@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { parseGeo, parseGoogleNavigation, parseShared, parseIncoming } from '../src/core/intents';
-import { parseFlashLink } from '../src/core/flash';
 import { loopWaypoints, distanceM, correctScale } from '../src/core/loop';
 import { buildRouteRequest, decodePolyline6, mapRoute } from '../src/core/valhalla';
 import { nextPrompt, promptDistances, roundDist } from '../src/core/guidance';
@@ -20,13 +19,6 @@ describe('intents', () => {
   it('shared address', () => expect(parseShared('12 George St Sydney')).toEqual({ query: '12 George St Sydney', mode: 'drive' }));
   it('shared empty', () => expect(parseShared('   ')).toBeNull());
   it('incoming picks the right parser', () => expect(parseIncoming('google.navigation:q=1,2')?.dest).toEqual({ lat: 1, lon: 2 }));
-});
-
-describe('flash deep link', () => {
-  it('parses', () => expect(parseFlashLink('frostnav://route?pickup=-33.8,151.2&dropoff=-33.9,151.1&mode=walk')).toEqual({ pickup: { lat: -33.8, lon: 151.2 }, dropoff: { lat: -33.9, lon: 151.1 }, mode: 'walk' }));
-  it('defaults to drive', () => expect(parseFlashLink('frostnav://route?pickup=1,2&dropoff=3,4')?.mode).toBe('drive'));
-  it('needs both points', () => expect(parseFlashLink('frostnav://route?pickup=1,2')).toBeNull());
-  it('rejects other links', () => expect(parseFlashLink('https://x')).toBeNull());
 });
 
 describe('loop', () => {

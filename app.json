@@ -3,7 +3,6 @@
     "name": "Frost Nav",
     "slug": "frost-nav",
     "version": "0.0.1",
-    "scheme": "frostnav",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0a1a28",
