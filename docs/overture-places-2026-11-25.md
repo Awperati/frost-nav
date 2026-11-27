@@ -21,5 +21,5 @@ Search time on this PC 1-60 ms. The Pi is slower; test there before the owner re
 ## On the Pi (27 Nov 2026, owner approved the file copy)
 Copied geocode.db (2,826,051,584 bytes; 1,011,804 places added after the near-duplicate merge, 156,342 skipped), geocode-cat.db (30.8 MB) and vocab.txt to /mnt/TOURO_S/frost-nav/geocoder (2.8 TB free), sha256 checked, geocoder restarted. The counts in the table above are from the first build, before the duplicate merge.
 Rollback: the previous three files are there as *.bak-2026-11-27; move them back and `docker restart frost-nav-geocoder-1`.
-NOT done: the geocoder code on the Pi is still the old one, so "psychiatrist"/"psychologist" are not category words there and "dentis"/"pharmacey" are not corrected to a category until the container is rebuilt.
+Code: the geocoder container on the Pi was rebuilt from c96152b the same day (owner approved), so "psychiatrist", "psychologist", "dentis" and "pharmacey" work there. The Pi differed only in src/categories.ts. Code rollback: image tag frost-nav-geocoder:rollback-2026-11-27 and app/geocoder.bak-2026-11-27.
 From inside the container, from Mackay: first searches after the restart 30-970 ms (the files had just been written, so not a cold-disk test), warm 3-110 ms.
