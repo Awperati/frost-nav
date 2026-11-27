@@ -1,4 +1,4 @@
-# Business places from Overture Maps (built 25 Nov 2026, NOT deployed)
+# Business places from Overture Maps (built 25 Nov 2026, search files on the Pi since 27 Nov)
 
 Source: Overture Maps Places release 2026-11-18.0 (CDLA-Permissive-2.0), Australian rows only (1,298,667 rows read at confidence 0.25 or more, about 100-200 MB pulled from the public S3 bucket with DuckDB).
 Foursquare OS Places was not used: it is gated on Hugging Face (account and terms), the owner's call. Healthdirect skipped as told.
@@ -17,3 +17,9 @@ Rebuild: python server/geocoder/tools/overture-extract.py out.jsonl ; node --max
 "Mackay Psychiatry Group" (142 Nebo Road, Mackay, Overture confidence 0.51) is found first from Mackay: 2.9 km. "Stanganelli Psychiatry" (confidence 0.27) is not kept.
 Search from Mackay: dentist -> Mackay Sedation Dental 0.2 km, Paul Lange Dental ...; arch dental -> Arch Dental, 137 Shakespeare Street; psychiatrist/psychologist are category words now; hospital -> real hospitals (Overture files aged care and surgeries as "hospital", so only places called a hospital get that kind).
 Search time on this PC 1-60 ms. The Pi is slower; test there before the owner relies on it.
+
+## On the Pi (27 Nov 2026, owner approved the file copy)
+Copied geocode.db (2,826,051,584 bytes; 1,011,804 places added after the near-duplicate merge, 156,342 skipped), geocode-cat.db (30.8 MB) and vocab.txt to /mnt/TOURO_S/frost-nav/geocoder (2.8 TB free), sha256 checked, geocoder restarted. The counts in the table above are from the first build, before the duplicate merge.
+Rollback: the previous three files are there as *.bak-2026-11-27; move them back and `docker restart frost-nav-geocoder-1`.
+NOT done: the geocoder code on the Pi is still the old one, so "psychiatrist"/"psychologist" are not category words there and "dentis"/"pharmacey" are not corrected to a category until the container is rebuilt.
+From inside the container, from Mackay: first searches after the restart 30-970 ms (the files had just been written, so not a cold-disk test), warm 3-110 ms.
