@@ -78,8 +78,11 @@ export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: numb
   const kinds = key ? CATEGORIES[key] : undefined;
   if (!kinds) return [];
   const src = extra.get(db) ?? db;
+  const cos2 = Math.max(0.05, Math.cos((near.lat * Math.PI) / 180)) ** 2;
+  // the 2000 cap must keep the NEAREST rows (a vet 4 km from Weipa was cut for ones 2000 km away). With other words to match (`enough`) there is no order: the wanted rows may be far from here.
+  const order = enough ? '' : ` ORDER BY (lat - ${Number(near.lat)}) * (lat - ${Number(near.lat)}) + (lon - ${Number(near.lon)}) * (lon - ${Number(near.lon)}) * ${cos2}`;
   let stmt;
-  try { stmt = src.prepare(`SELECT ${COLS} FROM cat WHERE kind IN (${kinds.map(() => '?').join(',')}) AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 2000`); } catch { return []; }
+  try { stmt = src.prepare(`SELECT ${COLS} FROM cat WHERE kind IN (${kinds.map(() => '?').join(',')}) AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?${order} LIMIT 2000`); } catch { return []; }
   let rows: any[] = [];
   for (const r of [10, 25, 100, 400, 4000]) {
     const dLat = r / 111, dLon = r / (111 * Math.max(0.05, Math.cos((near.lat * Math.PI) / 180)));

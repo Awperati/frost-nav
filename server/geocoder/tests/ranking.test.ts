@@ -77,3 +77,12 @@ describe('found by the sweep of 33 small towns', () => {
     expect(r[0]).toMatchObject({ name: 'Beardy Street', missingNumber: '10' });
   });
 });
+
+describe('a remote place with more of the kind in the country than one query reads', () => {
+  it('still lists the nearest first (Weipa "vet": the one 4 km away was cut for ones 2000 km south)', () => {
+    const weipa = { lat: -12.63, lon: 141.88 };
+    const south = Array.from({ length: 2100 }, (_, i) => d({ name: `South Vet ${i}`, kind: 'amenity:veterinary', lat: -34 + (i % 100) / 1000, lon: 146 + i / 10000 }));
+    const db = mk([...south, d({ name: 'Weipa Vets', kind: 'amenity:veterinary', lat: -12.66, lon: 141.87 })]);
+    expect(search(db, 'vet', weipa, 5)[0].name).toBe('Weipa Vets');
+  });
+});
