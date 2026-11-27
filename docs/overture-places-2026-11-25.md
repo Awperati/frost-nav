@@ -23,3 +23,10 @@ Copied geocode.db (2,826,051,584 bytes; 1,011,804 places added after the near-du
 Rollback: the previous three files are there as *.bak-2026-11-27; move them back and `docker restart frost-nav-geocoder-1`.
 Code: the geocoder container on the Pi was rebuilt from c96152b the same day (owner approved), so "psychiatrist", "psychologist", "dentis" and "pharmacey" work there. The Pi differed only in src/categories.ts. Code rollback: image tag frost-nav-geocoder:rollback-2026-11-27 and app/geocoder.bak-2026-11-27.
 From inside the container, from Mackay: first searches after the restart 30-970 ms (the files had just been written, so not a cold-disk test), warm 3-110 ms.
+
+## Cold-cache test on the Pi (27 Nov 2026)
+Method (no root, no reboot, nothing restarted): `python3` on the Pi opens geocode.db, geocode-cat.db and vocab.txt read-only and calls `os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)`, which drops only those files from the Linux page cache (buff/cache fell from 2225 to 1360 MB), then the searches run inside the geocoder container. The geocoder's own small SQLite cache stays, so this is slightly kinder than a reboot.
+Two runs, first search of each, from Mackay: most 18-430 ms; "49 bridge road" 926-937 ms; "psychologist" 815-826 ms. 0 restarts, no out-of-memory.
+
+## Ranking changes waiting for a Pi rebuild (e32d5b7)
+src/core.ts and src/categories.ts: a town above its own station ("ballarat"); a place filed twice listed once ("Blooms The Chemist"); psychiatry places first for "psychiatrist"; numbered searches look near you first again (a lost backslash had switched that off, so "49 bridge road" scanned the whole country).
