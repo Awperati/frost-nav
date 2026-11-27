@@ -15,7 +15,7 @@ import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
 import { SEARCH_DEBOUNCE_MS, autoPick, busyWaitMs, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
-import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
+import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, roadEndsNote, type Progress, type SpeedLimit } from './src/core/progress';
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
 import { loadCorrections, saveCorrections, wipeCorrections } from './src/correctionsStore';
@@ -322,7 +322,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
       if (dest) updatePlaces((s) => addRecent(s, dest)); // goes into the recent places
       tripStart.current = null; clearTrip();
       tracker.current = null; routeSeq.current.next(); setRoute(null); setDest(null); setPickup(null); setMsg(''); setRetry(null);
-      setArrivedCard({ label, trip, place: dest, at: posRef.current ?? pos }); tripEnded();
+      setArrivedCard({ label, trip, note: roadEndsNote(route), place: dest, at: posRef.current ?? pos }); tripEnded();
       return;
     }
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
@@ -343,7 +343,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   // Arrival: a card with the place and trip time; it closes by itself after 8 s or on Done.
   const tripStart = useRef<number | null>(null);
-  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; place: Place | null; at: { lat: number; lon: number } | null } | null>(null);
+  const [arrivedCard, setArrivedCard] = useState<{ label: string; trip: string; note: string | null; place: Place | null; at: { lat: number; lon: number } | null } | null>(null);
   // The arrival card stays until you tap Done, start another trip, or drive off (150 m from where you arrived).
   useEffect(() => { if (arrivedCard?.at && pos && movedOff(arrivedCard.at, pos)) setArrivedCard(null); }, [pos, arrivedCard]);
   useEffect(() => { if (route) { setArrivedCard(null); if (tripStart.current === null) tripStart.current = Date.now(); } }, [route]);
@@ -527,6 +527,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Text style={s.instr}>Arrived</Text>
             <Text style={s.sub}>{arrivedCard.label}</Text>
             <Text style={s.sub}>Trip time {arrivedCard.trip}</Text>
+            {!!arrivedCard.note && <Text style={s.sub}>{arrivedCard.note}</Text>}
             {!!arrivedCard.place?.street && !!pos && canMove(arrivedCard.place, pos.lat, pos.lon) && (
               <Pressable onPress={() => { const pl = arrivedCard.place!; const n = setCorrection(corrRef.current, pl, pos.lat, pos.lon, Date.now()); storeCorrections(n); setArrivedCard({ ...arrivedCard, label: `${arrivedCard.label} saved here` }); }} accessibilityRole="button" accessibilityLabel="Wrong spot? This is the real house. Save my position as this address" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Wrong spot? Save here</Text></Pressable>
             )}
@@ -534,6 +535,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           </View>
         ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) || (land && !msg) || (searchRow && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
+        {!!route && !!roadEndsNote(route) && <Text style={s.sub}>{roadEndsNote(route)}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}

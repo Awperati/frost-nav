@@ -2,6 +2,16 @@ import { ARRIVAL_DEFAULTS, ArrivalDetector, type ArrivalOpts } from './arrival';
 // Where are we on the route? Snap the GPS fix to the line, find the next turn, spot off-route and arrival.
 import type { Place } from './intents';
 import type { Maneuver, Route } from './valhalla';
+import { formatDistance } from './geocode';
+
+/** Metres between where the road route ends and the place that was asked for (0 for a loop). */
+export function roadGapM(route: Route): number {
+  const last = route.shape[route.shape.length - 1];
+  return route.target && last ? flat(last[1], last[0], route.target.lat, route.target.lon) : 0;
+}
+/** A pin in the bush or the sea gets a route that stops well short: say so. */
+export const ROAD_SHORT_NOTE_M = 200;
+export const roadEndsNote = (route: Route): string | null => { const g = roadGapM(route); return g > ROAD_SHORT_NOTE_M ? `Road ends ${formatDistance(g)} from the place` : null; };
 
 const R = 6371008.8;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -121,6 +131,8 @@ export class RouteTracker {
     const last = this.route.shape[this.route.shape.length - 1];
     const tLat = this.route.target?.lat ?? last[1], tLon = this.route.target?.lon ?? last[0];
     const endDist = flat(p.lat, p.lon, tLat, tLon);
+    // when the road itself stops short of the place, the end of the road counts as arriving too: no route can take you nearer
+    const roadEndM = roadGapM(this.route) > this.opts.arriveM * 1.5 ? flat(p.lat, p.lon, last[1], last[0]) : undefined;
 
     // going back along the route (a U-turn where you were told to carry on) is as wrong as leaving it
     // Much further along than the speed lets you be since the last good fix. On its own that is only a hint (a tunnel, a start with a wrong speed); when a fix off the line was already such a jump,
@@ -153,7 +165,7 @@ export class RouteTracker {
 
     // Arrival (see arrival.ts): close along the route for a couple of fixes, or past the last turn and stopped near the place.
     const pastEndM = s.alongM >= this.totalM - 1 ? flat(p.lat, p.lon, last[1], last[0]) : 0;
-    this.arrival.step({ remainingM: rawRemainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, speedMs, nowMs, lenient: !!this.route.target?.street, pastEndM });
+    this.arrival.step({ remainingM: rawRemainingM, alongM: s.alongM, totalM: this.totalM, endDistM: endDist, roadEndM, speedMs, nowMs, lenient: !!this.route.target?.street, pastEndM });
     // What the screen shows only counts down, and never faster than you can drive: GPS error moves the snapped point back and forth and sometimes a long way (reflections, a stretch with no signal), the numbers must not.
     // While the fix is off the line (not yet called off route) they stand still. Only a big disagreement (more than RESET_M) takes the raw value, as after a new route.
     const onRoute = s.distFromRouteM <= this.opts.offRouteM && !wrongWay;

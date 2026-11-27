@@ -26,6 +26,8 @@ export interface ArrivalInput {
   alongM: number; totalM: number;
   /** straight-line metres to the place you asked for */
   endDistM: number;
+  /** set only when the road stops well short of that place: straight-line metres to where the road ends */
+  roadEndM?: number;
   /** m/s, if known */
   speedMs?: number | null;
   /** time of this fix in ms, if known */
@@ -53,7 +55,9 @@ export class ArrivalDetector {
     const aM = i.lenient ? this.o.arriveM * LENIENT_CLOSE : this.o.arriveM;
     const byRoute = i.remainingM <= aM && i.endDistM <= this.o.arriveM * 2;
     const byDistance = i.endDistM <= aM && i.remainingM <= Math.max(this.o.arriveM * 5, 150);
-    this.close = farEnough && (byRoute || byDistance) ? this.close + 1 : 0;
+    // the road stops short of the place: being at its very end is as near as the route can take you
+    const atRoadEnd = i.roadEndM !== undefined && i.remainingM <= this.o.arriveM * LENIENT_CLOSE && i.roadEndM <= this.o.arriveM;
+    this.close = farEnough && (byRoute || byDistance || atRoadEnd) ? this.close + 1 : 0;
     if (this.close >= this.o.confirmFixes) return (this.done = true);
 
     // 1b. A numbered address: you drove on past the end of the route, still near the place and still going away from the end: the house was not where the point said, nothing more to guide.
@@ -62,7 +66,7 @@ export class ArrivalDetector {
     if (i.lenient && farEnough && past >= LENIENT_PAST_M && awayFromEnd && i.endDistM <= LENIENT_NEAR_M) return (this.done = true);
 
     // 2. Passed the last turn and stopped near the place (parked just past it, or on the other side of the street).
-    const passed = i.remainingM <= this.o.finalApproachM && i.endDistM <= this.o.stopNearM;
+    const passed = i.remainingM <= this.o.finalApproachM && Math.min(i.endDistM, i.roadEndM ?? Infinity) <= this.o.stopNearM;
     const stopped = i.speedMs != null && i.speedMs < this.o.stopSpeedMs;
     if (farEnough && passed && stopped && i.nowMs !== undefined) {
       this.stoppedSince ??= i.nowMs;

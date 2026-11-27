@@ -14,7 +14,7 @@ const exit66 = man(real['bne-gc'].find((m) => /exit 66/.test(m.instruction))), t
 
 describe('the arrival card', () => {
   it('stays until you tap Done, start another trip, or drive off 150 m: no timer', () => {
-    expect(app).not.toMatch(/setTimeout\(\(\) => setArrivedCard\(null\)/); expect(app).toContain('setArrivedCard({ label, trip, place: dest, at: posRef.current ?? pos })');
+    expect(app).not.toMatch(/setTimeout\(\(\) => setArrivedCard\(null\)/); expect(app).toContain('setArrivedCard({ label, trip, note: roadEndsNote(route), place: dest, at: posRef.current ?? pos })');
     expect(app).toContain('movedOff(arrivedCard.at, pos)'); expect(app).toContain("accessibilityLabel=\"Done\""); expect(app).toContain('if (route) { setArrivedCard(null);');
   });
   it('driving off: 20 m of GPS wobble keeps it, 150 m closes it', () => {
