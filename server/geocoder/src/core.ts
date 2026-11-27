@@ -148,6 +148,14 @@ function findTown(db: DatabaseSync, toks: string[]): { i: number; row: any } | n
   return null;
 }
 
+/** Category rows first; the name matches only fill what is left, and are not searched for when the list is already full. */
+function filled(hits: Hit[], byName: () => { hits: Hit[] }, limit: number): Hit[] {
+  const top = oncePerPlace(hits.slice(0, limit));
+  if (top.length >= limit) return top;
+  const seen = new Set(hits.slice(0, limit).map((h) => h.id));
+  return oncePerPlace([...hits.slice(0, limit), ...byName().hits.filter((h) => !seen.has(h.id))]).slice(0, limit);
+}
+
 /**
  * Text search. When nothing matches ALL the words and one of them is a town ("queensland xray mackay"), the town comes first and the
  * rest of the words are searched nearest to that town, so a place word is never just dropped.
@@ -155,14 +163,14 @@ function findTown(db: DatabaseSync, toks: string[]): { i: number; row: any } | n
 function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6): Hit[] {
   const toks = withoutUnit(tokens(q));
   if (!toks.length) return [];
-  const first = run(db, toks, near, limit);
+  let ran: ReturnType<typeof run> | undefined;
+  const byName = () => (ran ??= run(db, toks, near, limit)); // every name with these words: slow when cold, so only when needed
   // a generic word (hospital, servo, atm): places of that kind, nearest first, above places that only have the word in their name
   if (near) {
     const cat = categoryRows(db, toks, near, limit);
     if (cat.length) {
       const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) })).sort((a, b) => categoryRank(toks, a) - categoryRank(toks, b) || a.distKm! - b.distKm!);
-      const seen = new Set(hits.slice(0, limit).map((h) => h.id));
-      return oncePerPlace([...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))]).slice(0, limit);
+      return filled(hits, byName, limit);
     }
   }
   // a brand and a kind together ("bp servo", "shell petrol"): places of that kind whose name has the brand, nearest first
@@ -170,10 +178,10 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
     const cat = categoryRowsWithRest(db, toks, near, limit);
     if (cat.length) {
       const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) }));
-      const seen = new Set(hits.slice(0, limit).map((h) => h.id));
-      return oncePerPlace([...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))]).slice(0, limit);
+      return filled(hits, byName, limit);
     }
   }
+  const first = byName();
   // nothing found: try the words spelled right ("bunings" -> "bunnings")
   // (also when the best answer is not local and a corrected spelling has one near you: "mckay airport" -> "mackay airport")
   const farOnly = !!near && first.hits.length > 0 && km(near.lat, near.lon, first.hits[0].lat, first.hits[0].lon) > LOCAL_KM;

@@ -8,5 +8,9 @@ What's new in 0.1.14
 - Search: while you type it now says "Searching…", and "No places found for …" with a hint instead of showing nothing. Enter searches at once. If a search fails it says why and offers Retry; if the server is busy it tries again by itself.
 - Business places: search now knows about a million more shops, clinics and services (for example dentists in Mackay). The map credit line and Menu > Business data licence name Overture Maps Foundation (CDLA-Permissive-2.0).
 - Run mode has one set of distance buttons, and the run setup sits on its own panel, upright and sideways.
+- "Paste place" now takes a street address too: it puts it in the search box.
+- A shared address that cannot be found exactly (for example no such house number) now shows the list for you to pick, instead of starting a route.
+- A route that is refused says why: too far to walk or run, or no road near that place.
+- Fixed a rare case where opening Frost Nav from a shared link could lose Home and Work.
 
 Obtainium installs it over 0.1.13 as usual. Arm64 phones only. Same signing key as 0.1.13.

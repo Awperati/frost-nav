@@ -92,3 +92,19 @@ describe('a remote place with more of the kind in the country than one query rea
     expect(search(db, 'vet', weipa, 5)[0].name).toBe('Weipa Vets');
   });
 });
+
+describe('a category word with a full list does not also search every name (cold "dentist" took 660 ms on the Pi, the category list alone 180 ms)', () => {
+  const near = { lat: -21.14, lon: 149.19 };
+  const docs = Array.from({ length: 8 }, (_, i) => d({ name: `Smile ${i}`, kind: 'amenity:dentist', lat: -21.14 - i / 1000, lon: 149.19 }));
+  const spy = (db: ReturnType<typeof mk>) => { const sql: string[] = [], real = db.prepare.bind(db); db.prepare = ((s: string) => { sql.push(s); return real(s); }) as typeof db.prepare; return () => sql.filter((s) => s.includes('fts MATCH')).length; };
+  it('"dentist" and "dentist mackay": same list, no text search', () => {
+    const db = mk(docs.map((x) => ({ ...x, city: 'Mackay' }))), searched = spy(db);
+    for (const q of ['dentist', 'dentist mackay']) expect(search(db, q, near).map((h) => h.name), q).toEqual(['Smile 0', 'Smile 1', 'Smile 2', 'Smile 3', 'Smile 4', 'Smile 5']);
+    expect(searched()).toBe(0);
+  });
+  it('a short list is still filled up from the names', () => {
+    const db = mk([...docs.slice(0, 2), d({ name: 'Dentist Creek', kind: 'waterway:stream', lat: -21.3, lon: 149.2 })]), searched = spy(db);
+    expect(search(db, 'dentist', near).map((h) => h.name)).toContain('Dentist Creek');
+    expect(searched()).toBeGreaterThan(0);
+  });
+});

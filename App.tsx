@@ -14,7 +14,7 @@ import { config } from './src/config';
 import { fetchLimits, fetchLoop, fetchRoute, searchPlaces } from './src/api';
 import { Latest } from './src/core/latest';
 import { SIGN_IN_LATER_MESSAGE, SignInGate } from './src/core/signin';
-import { SEARCH_DEBOUNCE_MS, busyWaitMs, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
+import { SEARCH_DEBOUNCE_MS, autoPick, busyWaitMs, formatDistance, searchRowText, worthSearching, type SearchResult, type SearchState } from './src/core/geocode';
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, type Progress, type SpeedLimit } from './src/core/progress';
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
@@ -27,7 +27,8 @@ import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
 import { parseFlashLink } from './src/core/flash';
-import { parseIncoming, type Mode, type Place } from './src/core/intents';
+import { parseIncoming, pasted, type Mode, type Place } from './src/core/intents';
+import { loadFirst } from './src/core/loadFirst';
 import { LANDSCAPE_CREDIT_H, cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
@@ -76,8 +77,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Saved places (Home, Work, last 10 destinations): on this phone only.
   const [places, setPlaces] = useState<PlacesState>(emptyPlaces());
   const [saving, setSaving] = useState<'home' | 'work' | null>(null); // the next place you pick is saved here
-  useEffect(() => { loadPlaces().then(setPlaces); }, []);
-  const updatePlaces = (f: (p: PlacesState) => PlacesState) => setPlaces((p) => { const n = f(p); savePlaces(n); return n; });
+  const [afterPlaces] = useState(() => loadFirst(loadPlaces, setPlaces)); // changes wait until the stored places are read (core/loadFirst.ts)
+  const updatePlaces = (f: (p: PlacesState) => PlacesState) => afterPlaces(() => setPlaces((p) => { const n = f(p); savePlaces(n); return n; }));
   // Personal pin corrections ("Wrong spot? Move pin"): on this phone only.
   const [corrections, setCorrections] = useState<CorrectionsState>(emptyCorrections());
   const corrRef = useRef(corrections); corrRef.current = corrections;
@@ -244,7 +245,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
         if (req?.dest) { setMode(req.mode); setPickup(null); setDest(req.dest); }
         else if (req?.query) {
           const r = await searchPlaces(req.query, posRef.current);
-          if (r[0]) { setMode(req.mode); setPickup(null); setDest(applyCorrection(r[0].place, corrRef.current)); } else setMsg(`No match for ${req.query}`);
+          const best = autoPick(r);
+          if (best) { setMode(req.mode); setPickup(null); setDest(applyCorrection(best.place, corrRef.current)); }
+          else if (!r[0]) setMsg(`No match for ${req.query}`);
+          else if (tracker.current) setMsg(`${r[0].title}: ${r[0].inexact}. Your trip is unchanged.`);
+          else { setMode(req.mode); setPickup(null); setDest(null); setMsg(''); setQ(req.query); } // not the address asked for: show the list and let the person pick
         }
       } catch (e) { fail(e); }
     };
@@ -608,7 +613,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
                   <Text style={s.chipText}>{d / 1000} km loop</Text>
                 </Pressable>
               ))}
-              {mode !== 'run' && <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const t = await Clipboard.getStringAsync(); const r = parseIncoming(t); if (r?.dest) setDest(r.dest); else setMsg('No place found on the clipboard'); }} style={s.chip}>
+              {mode !== 'run' && <Pressable accessibilityRole="button" accessibilityLabel="Paste place from the clipboard" onPress={async () => { const r = pasted(await Clipboard.getStringAsync()); if (r && 'dest' in r) chooseDest(r.dest); else if (r) { setMsg(''); setQ(r.search); } else setMsg('No place found on the clipboard'); }} style={s.chip}>
                 <Text style={s.chipText}>Paste place</Text>
               </Pressable>}
               <Pressable onPress={() => setMenuOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Menu" accessibilityState={{ expanded: menuOpen }} style={s.chip}><Text style={s.chipText}>Menu</Text></Pressable>

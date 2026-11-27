@@ -37,9 +37,16 @@ export function decodePolyline6(str: string): [number, number][] {
   return out;
 }
 
-export function mapRoute(resp: any): Route {
+/** Why Valhalla refused, in plain words. 154 = farther than it plans for (250 km on foot), 171 = no road by one of the points. */
+export function refusalText(errorCode: unknown, costing: 'auto' | 'pedestrian' = 'auto'): string {
+  if (errorCode === 154) return costing === 'pedestrian' ? 'Too far to walk or run (over 250 km). Pick Drive.' : 'Too far to plan a route there.';
+  if (errorCode === 171) return 'No road near that place.';
+  return 'No route found between those places.';
+}
+
+export function mapRoute(resp: any, costing: 'auto' | 'pedestrian' = 'auto'): Route {
   const trip = resp?.trip;
-  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new PlainError('No route found between those places.');
+  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new PlainError(refusalText(resp?.error_code, costing));
   const shape: [number, number][] = [];
   const maneuvers: Maneuver[] = [];
   for (const leg of trip.legs) {

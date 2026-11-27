@@ -1,7 +1,7 @@
 // Address and place search through Photon (open data, our own server). Pure helpers so they can be tested.
 import type { Place } from './intents';
 
-export interface SearchResult { title: string; subtitle: string; place: Place; /** metres from you, set when we know where you are */ distM?: number; /** the server already put these in nearest-first order (it sends distance_m) */ ranked?: boolean }
+export interface SearchResult { title: string; subtitle: string; place: Place; /** metres from you, set when we know where you are */ distM?: number; /** not the address that was typed (number not found, or none near you): the words that say so */ inexact?: string; /** the server already put these in nearest-first order (it sends distance_m) */ ranked?: boolean }
 
 export function buildSearchUrl(base: string, q: string, near?: Place | null, limit = 10): string {
   const p = new URLSearchParams({ q: q.trim(), limit: String(limit), lang: 'en' });
@@ -33,11 +33,15 @@ export function mapPhoton(resp: any): SearchResult[] {
     if (!Array.isArray(c) || typeof c[0] !== 'number' || typeof c[1] !== 'number') continue;
     const street = [p.housenumber, p.street].filter(Boolean).join(' ');
     const title = p.name ?? (street || p.city || p.state || 'Place');
-    const where = [typeof p.number_not_found === 'string' ? `No number ${p.number_not_found} found here` : '', typeof p.note === 'string' ? p.note : '', p.name ? street : '', p.locality ?? p.district, p.city, p.state].filter((x, i, a) => x && a.indexOf(x) === i && x !== title);
-    out.push({ title, subtitle: where.join(', '), place: { lat: c[1], lon: c[0], label: title, ...(p.housenumber && typeof p.street === 'string' && p.street ? { street: p.street } : {}) }, ranked: typeof p.distance_m === 'number' });
+    const missing = typeof p.number_not_found === 'string' ? `No number ${p.number_not_found} found here` : '', note = typeof p.note === 'string' ? p.note : '';
+    const where = [missing, note, p.name ? street : '', p.locality ?? p.district, p.city, p.state].filter((x, i, a) => x && a.indexOf(x) === i && x !== title);
+    out.push({ title, subtitle: where.join(', '), place: { lat: c[1], lon: c[0], label: title, ...(p.housenumber && typeof p.street === 'string' && p.street ? { street: p.street } : {}) }, ranked: typeof p.distance_m === 'number', ...(missing || note ? { inexact: missing || note } : {}) });
   }
   return out;
 }
+
+/** The answer to take without asking (a shared address): the first one, unless it is not the address that was asked for. */
+export const autoPick = (r: SearchResult[]): SearchResult | null => (r[0] && !r[0].inexact ? r[0] : null);
 
 /** Straight-line metres between two places (good enough for a list). */
 export function distanceM(a: Place, b: Place): number {

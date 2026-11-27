@@ -4,7 +4,7 @@ import type { Mode, Place } from './core/intents';
 import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './core/geocode';
 import { addressesUrl, parseAddresses, type Box, type Pt } from './core/houseLabels';
 import { buildTraceRequest, mapSpeedLimits, type SpeedLimit } from './core/progress';
-import { buildRouteRequest, mapRoute, type Route } from './core/valhalla';
+import { COSTING, buildRouteRequest, mapRoute, type Route } from './core/valhalla';
 import { retryAfterS } from './core/ratelimit';
 import { PlainError, RateLimitedError, TimeoutError, fromFetchError, fromStatus } from './core/failure';
 import { searchLoop } from './core/loop';
@@ -41,7 +41,7 @@ export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
     if (!(e instanceof RateLimitedError) || e.retryAfterS > 5) throw e;
     await sleep(e.retryAfterS * 1000); out = await go(); // short wait: try once more quietly
   }
-  const r = mapRoute(out.body);
+  const r = mapRoute(out.body, COSTING[mode]);
   r.target = { lat: points[points.length - 1].lat, lon: points[points.length - 1].lon, label: points[points.length - 1].label, ...(points[points.length - 1].street ? { street: points[points.length - 1].street } : {}) };
   return r;
 }

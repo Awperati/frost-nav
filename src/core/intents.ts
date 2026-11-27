@@ -52,6 +52,14 @@ export function parseShared(text: string): NavRequest | null {
   return { query: t, mode: 'drive' };
 }
 
+/** "Paste place": a point goes straight to the map, address words go into the search box. A link with no point in it, or a page of text, is neither. */
+export function pasted(text: string): { dest: Place } | { search: string } | null {
+  const r = parseIncoming(text);
+  if (r?.dest) return { dest: r.dest };
+  const q = (r?.query ?? '').replace(/\s+/g, ' ').trim();
+  return q.length >= 3 && q.length <= 120 && !/[a-z]+:\/\//i.test(q) ? { search: q } : null;
+}
+
 /** Any incoming URL or text. */
 export function parseIncoming(input: string): NavRequest | null {
   return parseGeo(input) ?? parseGoogleNavigation(input) ?? parseShared(input);
