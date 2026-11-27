@@ -8,7 +8,7 @@ export const CATEGORIES: Record<string, string[]> = {
   petrol: ['amenity:fuel'], servo: ['amenity:fuel'], fuel: ['amenity:fuel'], 'petrol station': ['amenity:fuel'], 'service station': ['amenity:fuel'], 'gas station': ['amenity:fuel'],
   atm: ['amenity:atm'], bank: ['amenity:bank'], police: ['amenity:police'], 'police station': ['amenity:police'],
   doctor: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'], doctors: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'], gp: ['amenity:doctors', 'healthcare:doctor', 'amenity:clinic', 'healthcare:clinic'],
-  dentist: ['amenity:dentist', 'healthcare:dentist'], psychiatrist: ['healthcare:psychotherapist'], psychologist: ['healthcare:psychotherapist'], psychology: ['healthcare:psychotherapist'], 'mental health': ['healthcare:psychotherapist'], cafe: ['amenity:cafe'], coffee: ['amenity:cafe'], restaurant: ['amenity:restaurant'], pub: ['amenity:pub'],
+  dentist: ['amenity:dentist', 'healthcare:dentist'], psychiatrist: ['healthcare:psychiatrist', 'healthcare:psychotherapist'], psychiatry: ['healthcare:psychiatrist', 'healthcare:psychotherapist'], psychologist: ['healthcare:psychotherapist'], psychology: ['healthcare:psychotherapist'], 'mental health': ['healthcare:psychotherapist'], cafe: ['amenity:cafe'], coffee: ['amenity:cafe'], restaurant: ['amenity:restaurant'], pub: ['amenity:pub'],
   airport: ['aeroway:aerodrome'], university: ['amenity:university'], 'train station': ['railway:station'], 'railway station': ['railway:station'], cinema: ['amenity:cinema'], museum: ['tourism:museum'],
   mall: ['shop:mall'], 'shopping centre': ['shop:mall'], 'shopping center': ['shop:mall'],
   supermarket: ['shop:supermarket'], toilet: ['amenity:toilets'], toilets: ['amenity:toilets'], 'post office': ['amenity:post_office'], parking: ['amenity:parking'], 'car park': ['amenity:parking'],
@@ -49,6 +49,27 @@ const extra = new WeakMap<DatabaseSync, DatabaseSync>();
 /** Use a separate small file for the category rows (the big db stays untouched). */
 export function attachCategories(db: DatabaseSync, cat: DatabaseSync) { extra.set(db, cat); }
 
+/** How far a place that says psychiatry may be and still come before nearer general psychology places. */
+export const SPECIALIST_KM = 50;
+const asksPsychiatry = (toks: string[]) => toks.some((t) => { const k = categoryKey(t); return k === 'psychiatrist' || k === 'psychiatry'; });
+const saysPsychiatry = (r: any) => /psychiatr/i.test(String(r.name)) || r.kind === 'healthcare:psychiatrist';
+/** 0 = comes first. Only "psychiatrist"/"psychiatry" has a preference: places that say psychiatry, within SPECIALIST_KM, before other mental-health places. */
+export function categoryRank(toks: string[], r: { name: string; kind: string; distKm?: number }): number {
+  return asksPsychiatry(toks) && saysPsychiatry(r) && (r.distKm ?? 0) <= SPECIALIST_KM ? 0 : 1;
+}
+/** The same place filed twice ("Blooms The Chemist" as shop:chemist and as amenity:pharmacy): same name within about 100 m is listed once. */
+export function oncePerPlace<T extends { name: string; lat: number; lon: number }>(rows: T[]): T[] {
+  const out: T[] = [], seen = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = words(r.name).join('');
+    if (!k) { out.push(r); continue; }
+    const same = seen.get(k) ?? [];
+    if (same.some((o) => dist(o, r) <= 0.1)) continue;
+    seen.set(k, [...same, r]); out.push(r);
+  }
+  return out;
+}
+
 /** Rows of the category named by the whole query, nearest first, searched in growing circles (km). Empty if the query is not a category. */
 export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: number; lon: number }, want = 10, enough?: (rows: any[]) => any[]): any[] {
   const key = categoryKey(toks.join(' '));
@@ -64,7 +85,14 @@ export function categoryRows(db: DatabaseSync, toks: string[], near: { lat: numb
     if (enough) rows = enough(rows); // keep only the wanted ones; stop growing the circle once there are some
     if (rows.length >= want) break;
   }
-  return rows;
+  if (key === 'psychiatrist' || key === 'psychiatry') { // those that say psychiatry are looked for farther out, so nearer psychologists do not crowd them out of the list
+    const dLat = SPECIALIST_KM / 111, dLon = SPECIALIST_KM / (111 * Math.max(0.05, Math.cos((near.lat * Math.PI) / 180)));
+    let wide: any[] = []; try { wide = (stmt.all(...kinds, near.lat - dLat, near.lat + dLat, near.lon - dLon, near.lon + dLon) as any[]).filter(saysPsychiatry); } catch { wide = []; }
+    if (enough) wide = enough(wide);
+    const have = new Set(rows.map((r) => r.id));
+    rows = [...rows, ...wide.filter((r) => !have.has(r.id))];
+  }
+  return oncePerPlace(rows);
 }
 
 const words = (s: string) => (s.toLowerCase().replace(/['’‘`]/g, '').match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -83,7 +111,7 @@ export function categoryRowsWithRest(db: DatabaseSync, toks: string[], near: { l
         const w = words(`${r.name} ${r.locality} ${r.city}`);
         return rest.every((t) => w.some((x) => x.startsWith(t)));
       }));
-      if (rows.length) return rows.sort((a, b) => dist(near, a) - dist(near, b)).slice(0, want);
+      if (rows.length) { const rank = (r: any) => categoryRank(catToks, { ...r, distKm: dist(near, r) }); return rows.sort((a, b) => rank(a) - rank(b) || dist(near, a) - dist(near, b)).slice(0, want); }
     }
   }
   return [];

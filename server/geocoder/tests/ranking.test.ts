@@ -1,0 +1,66 @@
+// Found by the regional spot-check on the places index: "ballarat" gave the railway station above the city, "Blooms The Chemist" showed twice,
+// and "psychiatrist" listed psychologists above psychiatry places. Also: numbered searches never looked near you first (a lost backslash).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Builder, openDb, search, type Doc } from '../src/core.ts';
+import { SPECIALIST_KM, categoryRank, oncePerPlace } from '../src/categories.ts';
+
+const d = (o: Partial<Doc>): Doc => ({ name: '', hn: '', street: '', locality: '', city: '', state: '', postcode: '', lat: -37.56, lon: 143.85, imp: 0.0001, kind: 'amenity:x', ...o });
+const mk = (docs: Doc[]) => { const db = openDb(':memory:'); const b = new Builder(db); for (const x of docs) b.add(x); b.finish(); return db; };
+
+describe('a town typed by name', () => {
+  const near = { lat: -37.56, lon: 143.85 };
+  const db = mk([
+    d({ name: 'Ballarat', kind: 'railway:station', street: 'Lydiard Street', lat: -37.5589, lon: 143.8591, imp: 0.3 }),
+    d({ name: 'Ballarat', kind: 'place:city', lat: -37.5623, lon: 143.8605, imp: 0.5 }),
+    d({ name: 'Ballarat', kind: 'amenity:school', lat: -37.9, lon: 144.4 }),
+  ]);
+  it('comes above its own railway station, which comes next', () => { expect(search(db, 'ballarat', near).slice(0, 2).map((h) => h.kind)).toEqual(['place:city', 'railway:station']); });
+  it('a station of that name far from the town is not pushed under it by this', () => {
+    const far = mk([d({ name: 'Linton', kind: 'railway:station', lat: -37.56, lon: 143.86 }), d({ name: 'Linton', kind: 'place:town', lat: -37.9, lon: 143.56 })]);
+    expect(search(far, 'linton', near)[0].kind).toBe('railway:station');
+  });
+});
+
+describe('one place filed twice', () => {
+  const near = { lat: -42.88, lon: 147.33 };
+  const twice = [d({ name: 'Blooms The Chemist', kind: 'shop:chemist', lat: -42.8799, lon: 147.3267 }), d({ name: 'Blooms The Chemist', kind: 'amenity:pharmacy', lat: -42.8799, lon: 147.3267, city: 'Hobart' }), d({ name: 'Blooms The Chemist', kind: 'amenity:pharmacy', lat: -42.86, lon: 147.30, city: 'Moonah' })];
+  it('is listed once by "pharmacy" and "chemist"; the other branch stays', () => {
+    const db = mk(twice);
+    for (const q of ['pharmacy', 'chemist']) expect(search(db, q, near, 5).filter((h) => h.name === 'Blooms The Chemist'), q).toHaveLength(2);
+  });
+  it('places without a name are never merged', () => { expect(oncePerPlace([{ name: '', lat: 1, lon: 1 }, { name: '', lat: 1, lon: 1 }])).toHaveLength(2); });
+});
+
+describe('"psychiatrist" puts places that say psychiatry first, without leaving the category', () => {
+  const near = { lat: -21.14, lon: 149.19 };
+  const p = (name: string, lat: number, lon: number, kind = 'healthcare:psychotherapist') => d({ name, kind, lat, lon });
+  const db = mk([
+    p('Insight Psychology Mackay', -21.1405, 149.1895), p('Vivid Mental Health', -21.142, 149.186), p('Perception Psychology', -21.143, 149.184), p('Habitude', -21.144, 149.188), p('Advanced Therapy Mackay', -21.145, 149.183),
+    p('Mind Care A', -21.146, 149.182), p('Mind Care B', -21.147, 149.181), p('Mind Care C', -21.148, 149.18), p('Mind Care D', -21.149, 149.179), p('Mind Care E', -21.15, 149.178), p('Mind Care F', -21.151, 149.177),
+    p('Mackay Psychiatry Group', -21.12, 149.17), p('Walkerston Psychiatrist Rooms', -21.16, 149.07), p('Sydney Psychiatry', -33.87, 151.2),
+  ]);
+  it('nearest psychiatry places first, then the psychologists, nearest first', () => {
+    const r = search(db, 'psychiatrist', near, 5).map((h) => h.name);
+    expect(r.slice(0, 2)).toEqual(['Mackay Psychiatry Group', 'Walkerston Psychiatrist Rooms']); expect(r[2]).toBe('Insight Psychology Mackay');
+  });
+  it('with the town typed too', () => { expect(search(db, 'psychiatrist Mackay', near, 3)[0].name).toBe('Mackay Psychiatry Group'); });
+  it('"psychologist" keeps plain nearest-first', () => { expect(search(db, 'psychologist', near, 1)[0].name).toBe('Insight Psychology Mackay'); });
+  it('one beyond the limit does not jump the queue', () => {
+    expect(categoryRank(['psychiatrist'], { name: 'Sydney Psychiatry', kind: 'healthcare:psychotherapist', distKm: SPECIALIST_KM + 1 })).toBe(1);
+    expect(categoryRank(['psychiatrist'], { name: 'X', kind: 'healthcare:psychiatrist', distKm: 3 })).toBe(0);
+    expect(categoryRank(['dentist'], { name: 'Psychiatry', kind: 'healthcare:psychotherapist', distKm: 1 })).toBe(1);
+  });
+});
+
+describe('a typed house number', () => {
+  it('is recognised as a number, so the search looks near you first', () => {
+    expect(readFileSync(join(process.cwd(), 'src/core.ts'), 'utf8')).toContain(String.raw`const numbered = toks.some((t) => /^\d+[a-z]?$/.test(t));`);
+  });
+  it('near and far answers stay the same', () => {
+    const db = mk([d({ hn: '49', street: 'Bridge Road', locality: 'South Mackay', lat: -21.16, lon: 149.19, kind: 'place:house' }), d({ hn: '49', street: 'Bridge Road', locality: 'Hornsby', lat: -33.7, lon: 151.1, kind: 'place:house' })]);
+    expect(search(db, '49 bridge road', { lat: -21.14, lon: 149.19 })[0].locality).toBe('South Mackay');
+    expect(search(db, '49 bridge road', { lat: -33.8, lon: 151.1 })[0].locality).toBe('Hornsby');
+  });
+});

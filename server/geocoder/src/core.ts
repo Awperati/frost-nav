@@ -2,7 +2,7 @@
 // Documents are stored most-important-first, so a rowid-ordered FTS scan stops after the first few matches
 // instead of scoring millions of addresses. No network, no Google data.
 import type { DatabaseSync } from 'node:sqlite';
-import { buildCategoryTable, categoryRows, categoryRowsWithRest } from './categories.ts';
+import { buildCategoryTable, categoryRank, categoryRows, categoryRowsWithRest, oncePerPlace } from './categories.ts';
 import { nearestWord, type Vocab } from './vocab.ts';
 
 /** 2 = every row also carries two grid-cell words (0.1 and 1 degree cells), so "near me" is a word match, not a scan. */
@@ -124,6 +124,8 @@ export const STREET_NEAR_KM = 50;
 /** Kinds that are places to go to rather than shops: an exact name match is pinned first wherever it is. */
 const PINNED = new Set(['place', 'boundary', 'natural', 'aeroway', 'railway']);
 export const LOCAL_KM = 25;
+/** A station or landmark this close to a town of the same name is part of that town for ordering. */
+export const SAME_TOWN_KM = 5;
 
 const TOWN_KINDS = new Set(['place:city', 'place:town', 'place:suburb', 'place:village', 'place:hamlet', 'place:locality', 'place:neighbourhood', 'place:borough']);
 
@@ -158,9 +160,9 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
   if (near) {
     const cat = categoryRows(db, toks, near, limit);
     if (cat.length) {
-      const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) })).sort((a, b) => a.distKm! - b.distKm!);
+      const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) })).sort((a, b) => categoryRank(toks, a) - categoryRank(toks, b) || a.distKm! - b.distKm!);
       const seen = new Set(hits.slice(0, limit).map((h) => h.id));
-      return [...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
+      return oncePerPlace([...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))]).slice(0, limit);
     }
   }
   // a brand and a kind together ("bp servo", "shell petrol"): places of that kind whose name has the brand, nearest first
@@ -169,7 +171,7 @@ function searchInner(db: DatabaseSync, q: string, near?: Near | null, limit = 6)
     if (cat.length) {
       const hits = cat.map((r): Hit => ({ ...r, score: 99, quality: 99, distKm: km(near.lat, near.lon, r.lat, r.lon) }));
       const seen = new Set(hits.slice(0, limit).map((h) => h.id));
-      return [...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))].slice(0, limit);
+      return oncePerPlace([...hits.slice(0, limit), ...first.hits.filter((h) => !seen.has(h.id))]).slice(0, limit);
     }
   }
   // nothing found: try the words spelled right ("bunings" -> "bunnings")
@@ -257,7 +259,7 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
   let rows: any[] = [];
   let used = '';
   // a house number and a position: look near you first (cheap, a few ms); a nationwide scan costs 300-600 ms on the Pi's disk. Only when the exact address is not near do we scan the country.
-  const numbered = toks.some((t) => /^d+[a-z]?$/.test(t));
+  const numbered = toks.some((t) => /^\d+[a-z]?$/.test(t));
   if (near && numbered && dbVersion(db) >= 2) {
     const nearHits = nearRows(fast);
     const exact = nearHits.filter((r) => r.hn && r.street && String(r.hn).toLowerCase().split(/[-–]/).some((x) => toks.includes(x)) && tokens(r.street).every((t: string) => toks.includes(t)));
@@ -329,7 +331,13 @@ function run(db: DatabaseSync, toks: string[], near: Near | null | undefined, li
     const nearGood = hits.some((h) => good(h) && h.distKm! <= STREET_NEAR_KM);
     const localFirst = (h: Hit) => !pinned && !nearGood && !h.streetOnly && h.distKm! <= LOCAL_KM && h.quality >= 1.5;
     const tier = (h: Hit) => (streetFirst(h) ? 0 : localFirst(h) ? 1 : good(h) ? 2 : 3);
-    hits.sort((a, b) => tier(a) - tier(b) || a.distKm! - b.distKm!);
+    // A town typed by name comes above anything else of the same name right by it ("ballarat": the city, then its railway station), by letting it take that distance.
+    const order = new Map(hits.map((h) => [h, h.distKm!]));
+    for (const t of hits) {
+      if (!TOWN_KINDS.has(t.kind) || tokens(t.name).join(' ') !== lq) continue;
+      for (const o of hits) if (o !== t && !TOWN_KINDS.has(o.kind) && tier(o) === tier(t) && tokens(o.name).join(' ') === lq && km(t.lat, t.lon, o.lat, o.lon) <= SAME_TOWN_KM) order.set(t, Math.min(order.get(t)!, o.distKm! - 0.001));
+    }
+    hits.sort((a, b) => tier(a) - tier(b) || order.get(a)! - order.get(b)!);
   } else {
     hits.sort((a, b) => b.score - a.score);
   }
