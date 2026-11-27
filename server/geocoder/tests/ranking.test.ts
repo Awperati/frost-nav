@@ -1,7 +1,6 @@
 // Found by the regional spot-check on the places index: "ballarat" gave the railway station above the city, "Blooms The Chemist" showed twice,
 // and "psychiatrist" listed psychologists above psychiatry places. Also: numbered searches never looked near you first (a lost backslash).
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Builder, openDb, search, type Doc } from '../src/core.ts';
 import { SPECIALIST_KM, categoryRank, oncePerPlace } from '../src/categories.ts';
@@ -56,7 +55,7 @@ describe('"psychiatrist" puts places that say psychiatry first, without leaving 
 
 describe('a typed house number', () => {
   it('is recognised as a number, so the search looks near you first', () => {
-    expect(readFileSync(join(process.cwd(), 'src/core.ts'), 'utf8')).toContain(String.raw`const numbered = toks.some((t) => /^\d+[a-z]?$/.test(t));`);
+    expect(readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8')).toContain(String.raw`const numbered = toks.some((t) => /^\d+[a-z]?$/.test(t));`);
   });
   it('near and far answers stay the same', () => {
     const db = mk([d({ hn: '49', street: 'Bridge Road', locality: 'South Mackay', lat: -21.16, lon: 149.19, kind: 'place:house' }), d({ hn: '49', street: 'Bridge Road', locality: 'Hornsby', lat: -33.7, lon: 151.1, kind: 'place:house' })]);
