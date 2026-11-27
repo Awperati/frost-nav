@@ -1,7 +1,7 @@
 // Parses what other apps hand us: geo:, google.navigation: and shared text. No network, no Google data.
 export type Mode = 'drive' | 'walk' | 'run';
 /** street = the street a house address is on ("Bridge Road"). Set for numbered addresses only: the route end is matched to that street, not to whichever road is nearest the property point. */
-export interface Place { lat: number; lon: number; /** a reroute only: the way you are travelling (degrees), so the new route does not start with a U-turn */ heading?: number; label?: string; street?: string; /** the user moved the pin (see corrections.ts): the point is theirs, `orig` is where the address data had it */ corrected?: boolean; orig?: { lat: number; lon: number } }
+export interface Place { lat: number; lon: number; /** a stop on the way (the Flash pickup): the route may turn round here */ stop?: boolean; /** a reroute only: the way you are travelling (degrees), so the new route does not start with a U-turn */ heading?: number; label?: string; street?: string; /** the user moved the pin (see corrections.ts): the point is theirs, `orig` is where the address data had it */ corrected?: boolean; orig?: { lat: number; lon: number } }
 export interface NavRequest { dest?: Place; query?: string; mode: Mode }
 
 const num = (s: string) => (s !== '' && Number.isFinite(Number(s)) ? Number(s) : NaN);

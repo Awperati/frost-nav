@@ -9,7 +9,7 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   const req: Record<string, unknown> = {
     // A numbered address on foot: end on a street, not on the footpath or trail that happens to be nearer the property point (49 Bridge Road, Mackay: the Bluewater Trail is 22 m away, Bridge Road 34 m).
     // Tried on a local Valhalla 3.5.1: this filter moves that walk end onto Bridge Road, and a "street" name on the location changes nothing, so no name is sent.
-    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through', ...(i === 0 && typeof p.heading === 'number' && Number.isFinite(p.heading) ? { heading: Math.round(((p.heading % 360) + 360) % 360), heading_tolerance: 60 } : {}), ...(i === points.length - 1 && p.street && COSTING[mode] === 'pedestrian' ? { search_filter: { min_road_class: 'residential' } } : {}) })),
+    locations: points.map((p, i) => ({ lat: p.lat, lon: p.lon, type: i === 0 || i === points.length - 1 || p.stop ? 'break' : 'through', ...(i === 0 && typeof p.heading === 'number' && Number.isFinite(p.heading) ? { heading: Math.round(((p.heading % 360) + 360) % 360), heading_tolerance: 60 } : {}), ...(i === points.length - 1 && p.street && COSTING[mode] === 'pedestrian' ? { search_filter: { min_road_class: 'residential' } } : {}) })),
     costing: COSTING[mode],
     directions_options: { units: 'kilometers', language: lang },
   };
@@ -17,7 +17,7 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
   return req;
 }
 
-export interface Maneuver { text: string; verbal?: string; /** Valhalla's short call for the last moment ("Keep left to take exit 66.") */ short?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
+export interface Maneuver { /** the end of a part of the route that is not the last: the stop on the way */ stop?: boolean; text: string; verbal?: string; /** Valhalla's short call for the last moment ("Keep left to take exit 66.") */ short?: string; type: number; lengthM: number; timeS: number; shapeStart: number; shapeEnd: number }
 /** target = the place that was asked for; the road-snapped route end can sit tens of metres away from it. */
 export interface Route { distanceM: number; timeS: number; shape: [number, number][]; maneuvers: Maneuver[]; target?: { lat: number; lon: number; label?: string; street?: string } }
 
@@ -49,12 +49,13 @@ export function mapRoute(resp: any, costing: 'auto' | 'pedestrian' = 'auto'): Ro
   if (!trip || trip.status !== 0 || !trip.legs?.length) throw new PlainError(refusalText(resp?.error_code, costing));
   const shape: [number, number][] = [];
   const maneuvers: Maneuver[] = [];
-  for (const leg of trip.legs) {
+  for (const [n, leg] of (trip.legs as any[]).entries()) {
     const offset = shape.length ? shape.length - 1 : 0;
     const pts = decodePolyline6(leg.shape);
     shape.push(...(offset ? pts.slice(1) : pts));
     for (const m of leg.maneuvers ?? []) {
-      maneuvers.push({
+      const stop = n < trip.legs.length - 1 && m.type >= 4 && m.type <= 6; // only a stop on the way splits a route in parts (pass-through points do not)
+      maneuvers.push(stop ? { text: 'Stop at the pickup.', verbal: 'Stop at the pickup.', type: 8, stop: true, lengthM: 0, timeS: 0, shapeStart: m.begin_shape_index + offset, shapeEnd: m.end_shape_index + offset } : {
         text: m.instruction, verbal: m.verbal_pre_transition_instruction ?? m.verbal_succinct_transition_instruction, short: m.verbal_transition_alert_instruction,
         type: m.type, lengthM: Math.round(m.length * 1000), timeS: Math.round(m.time),
         shapeStart: m.begin_shape_index + offset, shapeEnd: m.end_shape_index + offset,

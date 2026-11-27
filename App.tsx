@@ -27,7 +27,7 @@ import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
 import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
-import { parseFlashLink } from './src/core/flash';
+import { parseFlashLink, pickupVisited } from './src/core/flash';
 import { parseIncoming, pasted, type Mode, type Place } from './src/core/intents';
 import { loadFirst } from './src/core/loadFirst';
 import { LANDSCAPE_CREDIT_H, cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
@@ -296,6 +296,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const tracker = useRef<RouteTracker | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
+  const visited = useRef<Place | null>(null); // the Flash pickup you have been to
   const gate = useRef(new RerouteGate()), lastPromptAt = useRef(0); // when the voice last spoke a turn
   // With no GPS fix for a few seconds the arrow keeps going along the route at the last speed (core/deadReckon.ts), and eases back when fixes return.
   const dr = useRef(new DeadReckoner(0)), [drAlong, setDrAlong] = useState<number | null>(null);
@@ -315,6 +316,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (!pos || !route || !t) return;
     const p = t.update(pos, Date.now(), speed.current, speed.current > 5 ? fuser.current.read(Date.now()).heading : null); // (a course only while moving: the fuser holds the GPS course then)
     setProg(p);
+    if (pickup && visited.current !== pickup && pickupVisited(pos, pickup, route.shape, t.cum, route.maneuvers, t.alongM, p.state === 'on')) visited.current = pickup;
     if (p.state === 'on') dr.current.fix(p.alongM, speed.current, Date.now(), limitAt(limits, p.index));
     if (p.state === 'arrived') {
       say('You have arrived', true); // spoken once (the tracker reports arrival once), and not at all when Voice is off
@@ -329,7 +331,8 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
       gate.current.start();
       say('Rerouting.', true);
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
+      const via = pickup && visited.current !== pickup ? [{ ...pickup, stop: true }] : []; // not at the Flash pickup yet: there first
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [...via, dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
         .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
         .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();

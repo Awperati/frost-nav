@@ -42,7 +42,7 @@ describe('the way back onto a loop', () => {
   });
   it('is what the app asks for when a loop (no destination) goes off route', () => {
     const app = readFileSync('App.tsx', 'utf8').replace(/\r\n/g, '\n');
-    expect(app).toContain('...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))');
+    expect(app).toContain('...(dest ? [...via, dest] : loopRejoin(route.shape, t.cum, t.alongM))');
     expect(app).not.toContain('dest ?? { lat: end[1], lon: end[0] }');
   });
 });
