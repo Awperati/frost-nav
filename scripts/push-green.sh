@@ -4,11 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "STOP: uncommitted changes"; exit 1; }
-git fetch -q origin
-git rebase origin/main
+git fetch -q origin || { echo "STOP: error: git fetch failed (nothing was tested)"; exit 1; }
+git rebase origin/main || { echo "STOP: error: rebase failed (nothing was tested)"; exit 1; }
 echo "== commits to push:"; git log --oneline origin/main..HEAD
 [ -n "$(git log origin/main..HEAD --oneline)" ] || { echo "nothing to push"; exit 0; }
-echo "== typecheck"; npm run typecheck
+echo "== typecheck"; npm run typecheck || { echo "STOP: typecheck failed"; exit 1; }
 echo "== tests"
 out=$(npm test 2>&1) || { echo "$out" | tail -30; echo "STOP: tests failed"; exit 1; }
 echo "$out" | grep -E "Tests " 
