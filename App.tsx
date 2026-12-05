@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map, Marker, type MapRef } from '@maplibre/maplibre-react-native';
 import { destinationMarker } from './src/core/marker';
 import HouseNumbers from './src/HouseNumbers';
@@ -19,13 +19,15 @@ import { SEARCH_DEBOUNCE_MS, autoPick, busyWaitMs, formatDistance, searchRowText
 import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, roadEndsNote, type Progress, type SpeedLimit } from './src/core/progress';
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
+import { loadRouteOptions, saveRouteOptions } from './src/routeOptionsStore';
+import { ROUTE_OPTION_ROWS, anyRouteOption, emptyRouteOptions, routeOptionsChip, routeOptionsRefusalText, type RouteOptions } from './src/core/routeOptions';
 import { loadCorrections, saveCorrections, wipeCorrections } from './src/correctionsStore';
 import { CORRECTION_TAG, DIRECTIONS, MOVE_STEPS, applyCorrection, canMove, emptyCorrections, moveLabel, nudge, resetCorrection, setCorrection, type CorrectionsState } from './src/core/corrections';
 import { clearTrip, loadTrip, saveTrip } from './src/tripStore';
 import { makeTrip, resumeText, type TripRecord } from './src/core/trip';
 import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
-import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
+import { PlainError, RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
 import { parseIncoming, pasted, type Mode, type Place } from './src/core/intents';
 import { loadFirst } from './src/core/loadFirst';
@@ -79,6 +81,13 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [saving, setSaving] = useState<'home' | 'work' | null>(null); // the next place you pick is saved here
   const [afterPlaces] = useState(() => loadFirst(loadPlaces, setPlaces)); // changes wait until the stored places are read (core/loadFirst.ts)
   const updatePlaces = (f: (p: PlacesState) => PlacesState) => afterPlaces(() => setPlaces((p) => { const n = f(p); savePlaces(n); return n; }));
+  // Drive route options (avoid tolls, motorways, unpaved): on this phone only, read once at start like the places.
+  const [routeOptions, setRouteOptions] = useState<RouteOptions>(emptyRouteOptions());
+  const routeOptionsRef = useRef(routeOptions); routeOptionsRef.current = routeOptions;
+  const [afterOptions] = useState(() => loadFirst(loadRouteOptions, setRouteOptions));
+  const updateRouteOptions = (f: (o: RouteOptions) => RouteOptions) => afterOptions(() => setRouteOptions((o) => { const n = f(o); saveRouteOptions(n); return n; }));
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [offOptionsHint, setOffOptionsHint] = useState(false);
   // Personal pin corrections ("Wrong spot? Move pin"): on this phone only.
   const [corrections, setCorrections] = useState<CorrectionsState>(emptyCorrections());
   const corrRef = useRef(corrections); corrRef.current = corrections;
@@ -115,8 +124,14 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     const f = describeFailure(e);
     if (f.signIn) { requireSignIn(); return; }
     if (quietWhileNavigating(f, !!tracker.current)) { setOffline(true); return; } // mid-trip: the saved route keeps guiding; a small note, no message, no Retry (the reroute asks again by itself, slower each time)
-    setMsg(f.message); setRetry(f.retry && again ? () => again : null);
+    setOffOptionsHint(false); setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
+  // The router refusing a route while an avoid option is on must not leave a blank screen: say so and offer to turn them off.
+  const failRoute = (e: unknown, again?: () => void) => {
+    if (e instanceof PlainError && anyRouteOption(routeOptionsRef.current)) { setOffOptionsHint(true); setMsg(routeOptionsRefusalText(routeOptionsRef.current)); setRetry(null); return; }
+    fail(e, again);
+  };
+  const turnRouteOptionsOff = () => { setOffOptionsHint(false); setOptionsOpen(false); setMsg(''); const n = emptyRouteOptions(); setRouteOptions(n); saveRouteOptions(n); };
   const { width, height } = useWindowDimensions();
   // Turned sideways the route text and the buttons stack in one column on the left and the map keeps the rest (portrait is exactly as before).
   const land = isLandscape(width, height), colW = landscapeColumn(width), mapLeft = land ? landscapeLeft(width) : 0;
@@ -284,9 +299,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     const from = pos;
     if (!from || !dest) return;
-    const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], mode).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) fail(e, go); }); };
+    const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], mode, routeOptions).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setOffOptionsHint(false); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) failRoute(e, go); }); };
     go();
-  }, [dest, mode, pos === null]);
+  }, [dest, mode, pos === null, routeOptions]); // a changed option re-plans the route
 
   // New route: start tracking it, and (driving) fetch the speed limits along it.
   const tracker = useRef<RouteTracker | null>(null);
@@ -325,9 +340,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
       gate.current.start();
       say('Rerouting.', true);
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode) // (a loop goes back through what is left of it)
-        .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setRoute(r); })
-        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) fail(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
+      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode, routeOptionsRef.current) // (a loop goes back through what is left of it; a reroute keeps the saved route options)
+        .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setOffOptionsHint(false); setRoute(r); })
+        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) failRoute(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
       go();
       return;
     }
@@ -535,12 +550,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
           </View>
         ) : route?.maneuvers.length ? <Text style={s.instr} accessibilityLiveRegion="polite">{prog?.next ? bannerText(prog.next, prog.distToNextM, route.maneuvers[route.maneuvers.indexOf(prog.next) - 1]) : route.maneuvers[0].text}</Text> : (results.length && !msg) || (land && !msg) || (searchRow && !msg) ? null : <Text style={s.instr} accessibilityLiveRegion="polite">{msg || 'Pick a mode, share a place to Frost Nav, or start a loop'}</Text>}
         {route && <Text style={s.sub} accessibilityLiveRegion="polite" accessibilityLabel={prog ? turnLabel(prog.distToNextM, prog.remainingM, arrivalAhead(prog.next, prog.distToNextM)) : undefined}>{prog ? tripLine(prog.next, prog.distToNextM, prog.remainingM) : `${(route.distanceM / 1000).toFixed(1)} km, ${Math.round(route.timeS / 60)} min`}</Text>}
+        {!!route && mode === 'drive' && <Pressable onPress={() => setOptionsOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Route options" accessibilityState={{ expanded: optionsOpen }} style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Route options</Text></Pressable>}
+        {!!route && mode === 'drive' && !!routeOptionsChip(routeOptions) && <Text style={s.optionChip} accessibilityLiveRegion="polite">{routeOptionsChip(routeOptions)}</Text>}
         {!!route && !!roadEndsNote(route) && <Text style={s.sub}>{roadEndsNote(route)}</Text>}
         {route && prog?.state === 'off' && !msg && <Text style={s.sub}>Off route, finding a new one</Text>}
         {route && offline && <Text style={s.sub} accessibilityLiveRegion="polite">{OFFLINE_NOTE}</Text>}
         {!!route && !!msg && msg !== 'You have arrived' && <Text style={s.sub}>{msg}</Text>}
         {route && dest?.corrected && <Text style={s.sub}>{CORRECTION_TAG}</Text>}
         {!!retry && <Pressable onPress={() => { setMsg(''); retry(); setRetry(null); }} accessibilityRole="button" accessibilityLabel="Retry" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Retry</Text></Pressable>}
+        {offOptionsHint && <Pressable onPress={turnRouteOptionsOff} accessibilityRole="button" accessibilityLabel="Turn route options off and find a route" style={[s.chip, { alignSelf: 'flex-start', marginTop: 8 }]}><Text style={s.chipText}>Turn route options off</Text></Pressable>}
         </>)}
         </ScrollView>
       </View>
@@ -560,6 +578,7 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
 
       {menuOpen && (
         <View style={[s.menu, { bottom: land ? 12 + LANDSCAPE_CREDIT_H : bottomH + 16 }]} accessibilityViewIsModal>
+          <Pressable onPress={() => { setMenuOpen(false); setOptionsOpen(true); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Route options</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setPlaces(clearPlaces()); wipePlaces(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear saved places</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setRunPanel('weight'); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>My weight for calories</Text></Pressable>
           <Pressable onPress={() => { setMenuOpen(false); setCorrections(emptyCorrections()); wipeCorrections(); }} accessibilityRole="button" style={s.menuItem}><Text style={s.menuText}>Clear my pin corrections</Text></Pressable>
@@ -623,6 +642,28 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
             {mode === 'run' && !land && <View style={s.runPanel}>{runSetupBody}</View>}
           </>
         )}
+        {mode === 'drive' && (
+          <>
+            <View style={s.row}>
+              <Pressable onPress={() => setOptionsOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Route options, avoid tolls, motorways or unpaved roads" accessibilityState={{ expanded: optionsOpen }} style={[s.chip, anyRouteOption(routeOptions) && s.chipOn]}>
+                <Text style={[s.chipText, anyRouteOption(routeOptions) && s.chipTextOn]}>Route options</Text>
+              </Pressable>
+            </View>
+            {optionsOpen && (
+              <View style={s.optionsPanel}>
+                {ROUTE_OPTION_ROWS.map((row) => (
+                  <View key={row.key} style={s.optionRow}>
+                    <View style={s.optionText}>
+                      <Text style={s.optionLabel}>{row.label}</Text>
+                      <Text style={s.optionHelp}>{row.help}</Text>
+                    </View>
+                    <Switch value={routeOptions[row.key]} onValueChange={(v) => updateRouteOptions((o) => ({ ...o, [row.key]: v }))} accessibilityLabel={row.label} trackColor={{ false: c.panel, true: c.iceDeep }} thumbColor={c.ice} />
+                  </View>
+                ))}
+              </View>
+            )}
+          </>
+        )}
         </ScrollView>
         {!land && <Text style={s.credit} maxFontSizeMultiplier={1.3}>{OSM_CREDIT} · {GNAF_CREDIT} · {OVERTURE_CREDIT}</Text>}
       </View>
@@ -653,6 +694,12 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: c.iceDeep },
   chipText: { color: c.iceLine, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
   chipTextOn: { color: c.navy },
+  optionChip: { color: c.iceLine, fontSize: 13, fontWeight: '600', alignSelf: 'flex-start', backgroundColor: c.navy, borderColor: c.panel, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 3, paddingHorizontal: 10, marginTop: 6, overflow: 'hidden' },
+  optionsPanel: { backgroundColor: c.navyTop, borderColor: c.panel, borderWidth: 1, borderRadius: radius.card, padding: space.cardPad, gap: space.cardGap },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: TOUCH_MIN_DP },
+  optionText: { flex: 1 },
+  optionLabel: { color: c.ice, fontSize: 16, fontWeight: '600' },
+  optionHelp: { color: c.muted, fontSize: 13 },
   // Speed sign in the Frost palette: navy disc, ice-blue ring, white limit; over the limit the ring and speed turn soft red.
   limit: { position: 'absolute', minWidth: 72, minHeight: 72, paddingHorizontal: 8, borderRadius: 36, backgroundColor: c.navy, borderColor: c.iceDeep, borderWidth: 5, alignItems: 'center', justifyContent: 'center' },
   limitOver: { borderColor: c.error },

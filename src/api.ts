@@ -5,6 +5,7 @@ import { buildSearchUrl, mapPhoton, rankByDistance, type SearchResult } from './
 import { addressesUrl, parseAddresses, type Box, type Pt } from './core/houseLabels';
 import { buildTraceRequest, mapSpeedLimits, tracePieces, type SpeedLimit } from './core/progress';
 import { COSTING, buildRouteRequest, mapRoute, type Route } from './core/valhalla';
+import type { RouteOptions } from './core/routeOptions';
 import { retryAfterS } from './core/ratelimit';
 import { AuthError, PlainError, RateLimitedError, TimeoutError, fromFetchError, fromStatus } from './core/failure';
 import { searchLoop } from './core/loop';
@@ -33,8 +34,8 @@ async function callJson(url: string, init: RequestInit, timeoutMs: number): Prom
 }
 const postJson = (url: string, body: unknown, ms: number) => callJson(url, { method: "POST", headers: { "content-type": "application/json", ...authHeader() }, body: JSON.stringify(body) }, ms);
 
-export async function fetchRoute(points: Place[], mode: Mode): Promise<Route> {
-  const go = () => postJson(config.valhalla, buildRouteRequest(points, mode), 20000);
+export async function fetchRoute(points: Place[], mode: Mode, routeOptions?: RouteOptions): Promise<Route> {
+  const go = () => postJson(config.valhalla, buildRouteRequest(points, mode, 'en-AU', routeOptions), 20000);
   let out: { body: any };
   try { out = await go(); }
   catch (e) {

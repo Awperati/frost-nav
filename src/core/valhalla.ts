@@ -1,10 +1,11 @@
 import { PlainError } from './failure';
 // Builds Valhalla /route requests and maps the answer to our own shape. Open engine, OSM data only.
 import type { Mode, Place } from './intents';
+import { autoCostingOptions, emptyRouteOptions, type RouteOptions } from './routeOptions';
 
 export const COSTING: Record<Mode, 'auto' | 'pedestrian'> = { drive: 'auto', walk: 'pedestrian', run: 'pedestrian' };
 
-export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
+export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU', options?: RouteOptions) {
   if (points.length < 2) throw new Error('a route needs at least two points');
   const req: Record<string, unknown> = {
     // A numbered address on foot: end on a street, not on the footpath or trail that happens to be nearer the property point (49 Bridge Road, Mackay: the Bluewater Trail is 22 m away, Bridge Road 34 m).
@@ -14,6 +15,10 @@ export function buildRouteRequest(points: Place[], mode: Mode, lang = 'en-AU') {
     directions_options: { units: 'kilometers', language: lang },
   };
   if (mode === 'run') req.costing_options = { pedestrian: { walking_speed: 9, use_hills: 0.3, walkway_factor: 0.9 } };
+  // Route options are for driving only; walk and run never get them. With every option off this adds nothing,
+  // so the request is byte-for-byte what it was before the feature. (The auto names were not tried live here.)
+  const auto = COSTING[mode] === 'auto' ? autoCostingOptions(options ?? emptyRouteOptions()) : null;
+  if (auto) req.costing_options = { auto };
   return req;
 }
 

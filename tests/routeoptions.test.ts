@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROUTE_OPTION_ROWS, anyRouteOption, autoCostingOptions, emptyRouteOptions, parseRouteOptions, routeOptionsChip, routeOptionsRefusalText, serializeRouteOptions, type RouteOptions } from '../src/core/routeOptions';
+import { buildRouteRequest } from '../src/core/valhalla';
+
+const A = { lat: -21.14, lon: 149.19 }, B = { lat: -21.15, lon: 149.2 };
+const drive = (o?: RouteOptions) => buildRouteRequest([A, B], 'drive', 'en-AU', o);
+const opts = (avoidTolls: boolean, avoidMotorways: boolean, avoidUnpaved: boolean): RouteOptions => ({ avoidTolls, avoidMotorways, avoidUnpaved });
+
+const CASES: { name: string; o: RouteOptions; expected: unknown }[] = [
+  { name: 'none', o: opts(false, false, false), expected: undefined },
+  { name: 'tolls', o: opts(true, false, false), expected: { auto: { use_tolls: 0 } } },
+  { name: 'motorways', o: opts(false, true, false), expected: { auto: { use_highways: 0 } } },
+  { name: 'unpaved', o: opts(false, false, true), expected: { auto: { exclude_unpaved: true } } },
+  { name: 'tolls and motorways', o: opts(true, true, false), expected: { auto: { use_tolls: 0, use_highways: 0 } } },
+  { name: 'tolls and unpaved', o: opts(true, false, true), expected: { auto: { use_tolls: 0, exclude_unpaved: true } } },
+  { name: 'motorways and unpaved', o: opts(false, true, true), expected: { auto: { use_highways: 0, exclude_unpaved: true } } },
+  { name: 'all three', o: opts(true, true, true), expected: { auto: { use_tolls: 0, use_highways: 0, exclude_unpaved: true } } },
+];
+
+describe('the Valhalla request with route options', () => {
+  it('with every option off it is byte-for-byte the request we sent before the feature', () => {
+    const golden = '{"locations":[{"lat":-21.14,"lon":149.19,"type":"break"},{"lat":-21.15,"lon":149.2,"type":"break"}],"costing":"auto","directions_options":{"units":"kilometers","language":"en-AU"}}';
+    expect(JSON.stringify(drive())).toBe(golden);
+    expect(JSON.stringify(drive(emptyRouteOptions()))).toBe(golden);
+    expect((drive() as any).costing_options).toBeUndefined();
+  });
+  for (const c of CASES) {
+    it(`${c.name}: exactly the expected auto costing_options`, () => expect((drive(c.o) as any).costing_options).toEqual(c.expected));
+  }
+  it('walk and run never get the options, even with all of them on', () => {
+    const all = opts(true, true, true);
+    const walk = buildRouteRequest([A, B], 'walk', 'en-AU', all) as any;
+    expect(walk.costing_options).toBeUndefined();
+    expect(JSON.stringify(buildRouteRequest([A, B], 'walk', 'en-AU', all))).toBe(JSON.stringify(buildRouteRequest([A, B], 'walk')));
+    const run = buildRouteRequest([A, B], 'run', 'en-AU', all) as any;
+    expect(run.costing_options).toEqual({ pedestrian: { walking_speed: 9, use_hills: 0.3, walkway_factor: 0.9 } });
+    expect(JSON.stringify(buildRouteRequest([A, B], 'run', 'en-AU', all))).toBe(JSON.stringify(buildRouteRequest([A, B], 'run')));
+  });
+  it('the costing helper is empty for all-off and lists only what is on', () => {
+    expect(autoCostingOptions(emptyRouteOptions())).toBeNull();
+    expect(autoCostingOptions(opts(false, true, true))).toEqual({ use_highways: 0, exclude_unpaved: true });
+  });
+});
+
+describe('reading and writing the stored choice', () => {
+  it('round-trips', () => {
+    for (const c of CASES) expect(parseRouteOptions(serializeRouteOptions(c.o))).toEqual(c.o);
+  });
+  it('missing or garbled JSON means every option off, never a crash', () => {
+    for (const raw of [null, undefined, '', 'not json', '{not json', '[]', 'null', '"x"', '5', 'true']) expect(parseRouteOptions(raw as string)).toEqual(emptyRouteOptions());
+  });
+  it('a partial or wrongly typed value keeps the parts that are a plain true and defaults the rest', () => {
+    expect(parseRouteOptions('{}')).toEqual(emptyRouteOptions());
+    expect(parseRouteOptions('{"avoidTolls":true}')).toEqual(opts(true, false, false));
+    expect(parseRouteOptions('{"avoidMotorways":true,"avoidUnpaved":false}')).toEqual(opts(false, true, false));
+    expect(parseRouteOptions('{"avoidTolls":"true","avoidMotorways":1,"avoidUnpaved":"yes"}')).toEqual(emptyRouteOptions());
+    expect(parseRouteOptions('{"avoidTolls":true,"extra":"ignored"}')).toEqual(opts(true, false, false));
+  });
+  it('serializes all three booleans so an old partial value is corrected', () => {
+    expect(serializeRouteOptions(opts(true, false, true))).toBe('{"avoidTolls":true,"avoidMotorways":false,"avoidUnpaved":true}');
+  });
+  it('the chip lists the options that are on, in a fixed order, or nothing', () => {
+    const texts: [RouteOptions, string | null][] = [
+      [opts(false, false, false), null],
+      [opts(true, false, false), 'Avoiding tolls'],
+      [opts(false, true, false), 'Avoiding motorways'],
+      [opts(false, false, true), 'Avoiding unpaved'],
+      [opts(true, true, false), 'Avoiding tolls, Avoiding motorways'],
+      [opts(true, false, true), 'Avoiding tolls, Avoiding unpaved'],
+      [opts(false, true, true), 'Avoiding motorways, Avoiding unpaved'],
+      [opts(true, true, true), 'Avoiding tolls, Avoiding motorways, Avoiding unpaved'],
+    ];
+    for (const [o, text] of texts) expect(routeOptionsChip(o)).toBe(text);
+    expect(anyRouteOption(opts(false, false, false))).toBe(false);
+    expect(anyRouteOption(opts(false, false, true))).toBe(true);
+  });
+  it('the no-route text offers to turn the options off only when one is on', () => {
+    expect(routeOptionsRefusalText(emptyRouteOptions())).toBe('No route found between those places.');
+    expect(routeOptionsRefusalText(opts(true, false, false))).toBe('No route found with those route options. Turn them off and try again.');
+    expect(routeOptionsRefusalText(opts(false, false, true))).toBe('No route found with those route options. Turn them off and try again.');
+  });
+  it('the three switches have a label and a one-line help each', () => {
+    expect(ROUTE_OPTION_ROWS.map((r) => r.key)).toEqual(['avoidTolls', 'avoidMotorways', 'avoidUnpaved']);
+    for (const r of ROUTE_OPTION_ROWS) { expect(r.label.length).toBeGreaterThan(0); expect(r.help.length).toBeGreaterThan(0); expect(r.help).not.toContain('\n'); }
+  });
+});
+
+const store = new Map<string, string>();
+const secure = vi.hoisted(() => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn(), deleteItemAsync: vi.fn() }));
+vi.mock('expo-secure-store', () => secure);
+vi.mock('../src/auth', () => ({ authHeader: () => ({}) }));
+vi.mock('../src/config', () => ({ config: { valhalla: 'http://x/route', search: '', trace: '', isochrone: '', addresses: '', base: '' } }));
+import { loadRouteOptions, saveRouteOptions, wipeRouteOptions } from '../src/routeOptionsStore';
+import { fetchRoute } from '../src/api';
+
+describe('the route options store (encrypted store on the phone)', () => {
+  beforeEach(() => {
+    store.clear();
+    secure.getItemAsync.mockReset().mockImplementation(async (k: string) => store.get(k) ?? null);
+    secure.setItemAsync.mockReset().mockImplementation(async (k: string, v: string) => { store.set(k, v); });
+    secure.deleteItemAsync.mockReset().mockImplementation(async (k: string) => { store.delete(k); });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('remembers the choice under frostnav.routeoptions', async () => {
+    await saveRouteOptions(opts(true, false, true));
+    expect(secure.setItemAsync).toHaveBeenCalledWith('frostnav.routeoptions', serializeRouteOptions(opts(true, false, true)));
+    expect(await loadRouteOptions()).toEqual(opts(true, false, true));
+  });
+  it('garbled stored text gives all off', async () => {
+    store.set('frostnav.routeoptions', '{not json');
+    expect(await loadRouteOptions()).toEqual(emptyRouteOptions());
+  });
+  it('a locked key store means all off and no crash, when reading, writing or wiping', async () => {
+    secure.getItemAsync.mockRejectedValueOnce(new Error('keystore')); expect(await loadRouteOptions()).toEqual(emptyRouteOptions());
+    secure.setItemAsync.mockRejectedValueOnce(new Error('keystore')); await expect(saveRouteOptions(opts(true, true, true))).resolves.toBeUndefined();
+    secure.deleteItemAsync.mockRejectedValueOnce(new Error('keystore')); await expect(wipeRouteOptions()).resolves.toBeUndefined();
+  });
+});
+
+describe('a re-route uses the saved options', () => {
+  beforeEach(() => {
+    store.clear();
+    secure.getItemAsync.mockReset().mockImplementation(async (k: string) => store.get(k) ?? null);
+    secure.setItemAsync.mockReset().mockImplementation(async (k: string, v: string) => { store.set(k, v); });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('the saved choice, read back, builds the request with the auto costing options', async () => {
+    await saveRouteOptions(opts(true, false, true));
+    const saved = await loadRouteOptions();
+    expect((buildRouteRequest([A, B], 'drive', 'en-AU', saved) as any).costing_options).toEqual({ auto: { use_tolls: 0, exclude_unpaved: true } });
+  });
+  it('fetchRoute (what the reroute calls) sends them in the POST body', async () => {
+    const bodies: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ trip: { status: 0, summary: { length: 1, time: 60 }, legs: [{ shape: '??', maneuvers: [] }] } }), { status: 200 });
+    }));
+    await fetchRoute([A, B], 'drive', opts(true, false, true));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].costing).toBe('auto');
+    expect(bodies[0].costing_options).toEqual({ auto: { use_tolls: 0, exclude_unpaved: true } });
+  });
+});
+
+describe('the app wires it up', () => {
+  const app = readFileSync(join(process.cwd(), 'App.tsx'), 'utf8');
+  it('re-plans the route when the stored options change', () => expect(app).toContain('[dest, mode, pos === null, routeOptions]'));
+  it('a reroute during a drive keeps the saved options', () => expect(app).toContain('mode, routeOptionsRef.current'));
+  it('offers to turn the options off when the engine finds no route', () => {
+    expect(app).toContain('failRoute');
+    expect(app).toContain('Turn route options off');
+    expect(app).toContain('routeOptionsRefusalText');
+  });
+});
