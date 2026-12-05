@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROUTE_OPTION_ROWS, anyRouteOption, autoCostingOptions, emptyRouteOptions, parseRouteOptions, routeOptionsChip, routeOptionsRefusalText, serializeRouteOptions, type RouteOptions } from '../src/core/routeOptions';
-import { buildRouteRequest } from '../src/core/valhalla';
+import { ROUTE_OPTION_ROWS, anyRouteOption, autoCostingOptions, emptyRouteOptions, parseRouteOptions, routeOptionsChip, routeOptionsRefusal, routeOptionsRefusalText, serializeRouteOptions, type RouteOptions } from '../src/core/routeOptions';
+import { buildRouteRequest, mapRoute } from '../src/core/valhalla';
+import { PlainError } from '../src/core/failure';
+import { FIRST_LOAD_TIMEOUT_MS, loadFirst } from '../src/core/loadFirst';
 
 const A = { lat: -21.14, lon: 149.19 }, B = { lat: -21.15, lon: 149.2 };
 const drive = (o?: RouteOptions) => buildRouteRequest([A, B], 'drive', 'en-AU', o);
@@ -146,11 +148,88 @@ describe('a re-route uses the saved options', () => {
 
 describe('the app wires it up', () => {
   const app = readFileSync(join(process.cwd(), 'App.tsx'), 'utf8');
-  it('re-plans the route when the stored options change', () => expect(app).toContain('[dest, mode, pos === null, routeOptions]'));
-  it('a reroute during a drive keeps the saved options', () => expect(app).toContain('mode, routeOptionsRef.current'));
+  it('re-plans the route when the stored options change', () => expect(app).toContain('[dest, mode, pos === null, routeOptions, optionsReady]'));
+  it('a reroute during a drive keeps the saved options', () => expect(app).toContain('const usedOptions = routeOptionsRef.current'));
   it('offers to turn the options off when the engine finds no route', () => {
     expect(app).toContain('failRoute');
     expect(app).toContain('Turn route options off');
-    expect(app).toContain('routeOptionsRefusalText');
+    expect(app).toContain('routeOptionsRefusal(e, usedMode, usedOptions)');
+  });
+});
+
+describe('which refusal offers to turn the route options off', () => {
+  const plain = (message: string, code?: number) => new PlainError(message, code);
+  it('a drive request that carried an option, refused for no route, offers to turn them off', () => {
+    expect(routeOptionsRefusal(plain('No route found between those places.'), 'drive', opts(true, false, false))).toBe('No route found with those route options. Turn them off and try again.');
+    expect(routeOptionsRefusal(plain('No route found between those places.', 442), 'drive', opts(false, false, true))).toBe('No route found with those route options. Turn them off and try again.');
+  });
+  it('walk and run keep their normal message and Retry, even with every option saved on', () => {
+    expect(routeOptionsRefusal(plain('No route found between those places.'), 'walk', opts(true, true, true))).toBeNull();
+    expect(routeOptionsRefusal(plain('No route found between those places.'), 'run', opts(true, true, true))).toBeNull();
+  });
+  it('the engine\'s own too-far (154) and no-road (171) answers are not blamed on the options', () => {
+    expect(routeOptionsRefusal(plain('Too far to plan a route there.', 154), 'drive', opts(true, true, true))).toBeNull();
+    expect(routeOptionsRefusal(plain('No road near that place.', 171), 'drive', opts(true, true, true))).toBeNull();
+  });
+  it('no option on, or not one of our plain errors, keeps the normal path', () => {
+    expect(routeOptionsRefusal(plain('No route found between those places.'), 'drive', emptyRouteOptions())).toBeNull();
+    expect(routeOptionsRefusal(new Error('boom'), 'drive', opts(true, false, false))).toBeNull();
+  });
+  it('mapRoute carries the engine code into the error so the app can tell them apart', () => {
+    const caught = (body: unknown) => { try { mapRoute(body); } catch (e) { return e; } return null; };
+    const far = caught({ error_code: 154 });
+    expect(far).toBeInstanceOf(PlainError);
+    expect((far as PlainError).errorCode).toBe(154);
+    expect(routeOptionsRefusal(far, 'drive', opts(true, false, false))).toBeNull();
+    const generic = caught({});
+    expect(routeOptionsRefusal(generic, 'drive', opts(true, false, false))).not.toBeNull();
+  });
+});
+
+describe('the stored options are read before the first route request', () => {
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  it('the screen is not ready until the stored options are in, then a queued change sees them', async () => {
+    const stored = opts(true, false, true);
+    let shown = emptyRouteOptions(), ready = false;
+    let markReady!: () => void;
+    const readyP = new Promise<void>((r) => { markReady = r; });
+    const after = loadFirst(() => Promise.resolve(stored), (s) => { shown = s; }, { onReady: () => { ready = true; markReady(); } });
+    expect(ready).toBe(false);
+    await readyP;
+    expect(ready).toBe(true);
+    expect(shown).toEqual(stored);
+    let changed = false;
+    after(() => { shown = opts(false, true, false); changed = true; });
+    await flush();
+    expect(changed).toBe(true);
+    expect(shown).toEqual(opts(false, true, false));
+  });
+  it('a read that hangs releases the screen after the fallback, and its late answer cannot turn an option back on', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveLoad!: (v: RouteOptions) => void;
+      const puts: RouteOptions[] = [];
+      let shown = emptyRouteOptions(), ready = false;
+      const after = loadFirst(() => new Promise<RouteOptions>((r) => { resolveLoad = r; }), (s) => { puts.push(s); shown = s; }, { onReady: () => { ready = true; }, timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+      after(() => { shown = emptyRouteOptions(); });
+      expect(ready).toBe(false);
+      await vi.advanceTimersByTimeAsync(FIRST_LOAD_TIMEOUT_MS);
+      expect(ready).toBe(true);
+      expect(shown).toEqual(emptyRouteOptions());
+      resolveLoad(opts(true, true, true)); // the stored read lands late
+      await flush();
+      expect(puts).toEqual([]); // it did not overwrite what the person asked for
+      expect(shown).toEqual(emptyRouteOptions());
+    } finally { vi.useRealTimers(); }
+  });
+  it('the app waits for the stored options before its first route request', () => {
+    const app = readFileSync(join(process.cwd(), 'App.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    expect(app).toContain('if (!from || !dest || !optionsReady) return;');
+    expect(app).toContain('loadFirst(loadRouteOptions, setRouteOptions, { onReady: () => setOptionsReady(true), timeoutMs: FIRST_LOAD_TIMEOUT_MS })');
+  });
+  it('turning the options off goes through updateRouteOptions so a pending read cannot put one back on', () => {
+    const app = readFileSync(join(process.cwd(), 'App.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    expect(app).toContain("const turnRouteOptionsOff = () => { setOffOptionsHint(false); setOptionsOpen(false); setMsg(''); updateRouteOptions(() => emptyRouteOptions()); };");
+    expect(app).not.toContain('const n = emptyRouteOptions(); setRouteOptions(n); saveRouteOptions(n);');
   });
 });

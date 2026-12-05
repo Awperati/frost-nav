@@ -1,7 +1,11 @@
 // What went wrong with a server call, in one plain sentence, and what the app should do about it.
 export class AuthError extends Error {}
 /** An error whose message was written for the person using the app (everything else is never shown as it is). */
-export class PlainError extends Error {}
+export class PlainError extends Error {
+  /** The routing engine's own code, when it gave one (154 too far, 171 no road near a point). */
+  errorCode?: number;
+  constructor(message: string, errorCode?: number) { super(message); this.errorCode = errorCode; }
+}
 export class RateLimitedError extends Error { retryAfterS: number; constructor(retryAfterS: number) { super(`Busy, try again in ${retryAfterS} s`); this.retryAfterS = retryAfterS; } }
 export class TimeoutError extends Error { constructor() { super('The server took too long.'); } }
 export class NetworkError extends Error { constructor() { super('Cannot reach the server. Check your connection.'); } }

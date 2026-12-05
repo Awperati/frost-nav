@@ -51,7 +51,10 @@ export function refusalText(errorCode: unknown, costing: 'auto' | 'pedestrian' =
 
 export function mapRoute(resp: any, costing: 'auto' | 'pedestrian' = 'auto'): Route {
   const trip = resp?.trip;
-  if (!trip || trip.status !== 0 || !trip.legs?.length) throw new PlainError(refusalText(resp?.error_code, costing));
+  if (!trip || trip.status !== 0 || !trip.legs?.length) {
+    const code = Number(resp?.error_code);
+    throw new PlainError(refusalText(resp?.error_code, costing), Number.isFinite(code) ? code : undefined);
+  }
   const shape: [number, number][] = [];
   const maneuvers: Maneuver[] = [];
   for (const leg of trip.legs) {

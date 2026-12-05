@@ -20,17 +20,17 @@ import { RouteTracker, TRACKER_DEFAULTS, limitAt, overLimit, roadEndsNote, type 
 import { UNDO_MS, addRecent, clearPlaces, emptyPlaces, refLabel, removePlace, setSlot, toPlace, type PlaceRef, type PlacesState } from './src/core/places';
 import { loadPlaces, savePlaces, wipePlaces } from './src/placesStore';
 import { loadRouteOptions, saveRouteOptions } from './src/routeOptionsStore';
-import { ROUTE_OPTION_ROWS, anyRouteOption, emptyRouteOptions, routeOptionsChip, routeOptionsRefusalText, type RouteOptions } from './src/core/routeOptions';
+import { ROUTE_OPTION_ROWS, anyRouteOption, emptyRouteOptions, routeOptionsChip, routeOptionsRefusal, type RouteOptions } from './src/core/routeOptions';
 import { loadCorrections, saveCorrections, wipeCorrections } from './src/correctionsStore';
 import { CORRECTION_TAG, DIRECTIONS, MOVE_STEPS, applyCorrection, canMove, emptyCorrections, moveLabel, nudge, resetCorrection, setCorrection, type CorrectionsState } from './src/core/corrections';
 import { clearTrip, loadTrip, saveTrip } from './src/tripStore';
 import { makeTrip, resumeText, type TripRecord } from './src/core/trip';
 import { checkSession, dropSession, loadSession, logout } from './src/auth';
 import { shouldCheckToken } from './src/core/session';
-import { PlainError, RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
+import { RateLimitedError, RerouteGate, describeFailure } from './src/core/failure';
 import LoginScreen from './src/LoginScreen';
 import { parseIncoming, pasted, type Mode, type Place } from './src/core/intents';
-import { loadFirst } from './src/core/loadFirst';
+import { FIRST_LOAD_TIMEOUT_MS, loadFirst } from './src/core/loadFirst';
 import { LANDSCAPE_CREDIT_H, cameraBearing, compassReading, fitZoom, followPadding, isLandscape, landscapeColumn, landscapeLeft, speedSignSide } from './src/core/camera';
 import { HeadingFuser, compassNote, shouldPublish } from './src/core/orientation';
 import { setSensorLocation, watchCompass } from './src/headingSensor';
@@ -84,7 +84,10 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Drive route options (avoid tolls, motorways, unpaved): on this phone only, read once at start like the places.
   const [routeOptions, setRouteOptions] = useState<RouteOptions>(emptyRouteOptions());
   const routeOptionsRef = useRef(routeOptions); routeOptionsRef.current = routeOptions;
-  const [afterOptions] = useState(() => loadFirst(loadRouteOptions, setRouteOptions));
+  // Wait for the stored choice before the first route request (a shared link at start used to send one without it,
+  // then a second with it). A read that fails or times out lets the route go ahead with what is known.
+  const [optionsReady, setOptionsReady] = useState(false);
+  const [afterOptions] = useState(() => loadFirst(loadRouteOptions, setRouteOptions, { onReady: () => setOptionsReady(true), timeoutMs: FIRST_LOAD_TIMEOUT_MS }));
   const updateRouteOptions = (f: (o: RouteOptions) => RouteOptions) => afterOptions(() => setRouteOptions((o) => { const n = f(o); saveRouteOptions(n); return n; }));
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [offOptionsHint, setOffOptionsHint] = useState(false);
@@ -126,12 +129,15 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (quietWhileNavigating(f, !!tracker.current)) { setOffline(true); return; } // mid-trip: the saved route keeps guiding; a small note, no message, no Retry (the reroute asks again by itself, slower each time)
     setOffOptionsHint(false); setMsg(f.message); setRetry(f.retry && again ? () => again : null);
   };
-  // The router refusing a route while an avoid option is on must not leave a blank screen: say so and offer to turn them off.
-  const failRoute = (e: unknown, again?: () => void) => {
-    if (e instanceof PlainError && anyRouteOption(routeOptionsRef.current)) { setOffOptionsHint(true); setMsg(routeOptionsRefusalText(routeOptionsRef.current)); setRetry(null); return; }
+  // The router refusing a route while an avoid option is on must not leave a blank screen: say so and offer to turn
+  // them off. Only the mode/options that request actually used count, so walk/run and "too far"/"no road" keep their message.
+  const failRoute = (e: unknown, again: (() => void) | undefined, usedMode: Mode, usedOptions: RouteOptions) => {
+    const refusal = routeOptionsRefusal(e, usedMode, usedOptions);
+    if (refusal) { setOffOptionsHint(true); setMsg(refusal); setRetry(null); return; }
     fail(e, again);
   };
-  const turnRouteOptionsOff = () => { setOffOptionsHint(false); setOptionsOpen(false); setMsg(''); const n = emptyRouteOptions(); setRouteOptions(n); saveRouteOptions(n); };
+  // Through updateRouteOptions/afterOptions: a still-pending stored read cannot land later and turn an option back on.
+  const turnRouteOptionsOff = () => { setOffOptionsHint(false); setOptionsOpen(false); setMsg(''); updateRouteOptions(() => emptyRouteOptions()); };
   const { width, height } = useWindowDimensions();
   // Turned sideways the route text and the buttons stack in one column on the left and the map keeps the rest (portrait is exactly as before).
   const land = isLandscape(width, height), colW = landscapeColumn(width), mapLeft = land ? landscapeLeft(width) : 0;
@@ -298,10 +304,11 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Route to a destination whenever we have both ends.
   useEffect(() => {
     const from = pos;
-    if (!from || !dest) return;
-    const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], mode, routeOptions).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setOffOptionsHint(false); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) failRoute(e, go); }); };
+    if (!from || !dest || !optionsReady) return; // the stored options are read first (or the read timed out)
+    const usedMode = mode, usedOptions = routeOptions;
+    const go = () => { setRetry(null); const id = routeSeq.current.next(); fetchRoute([from, dest], usedMode, usedOptions).then((r) => { if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setOffOptionsHint(false); setRoute(r); }).catch((e) => { if (routeSeq.current.isCurrent(id)) failRoute(e, go, usedMode, usedOptions); }); };
     go();
-  }, [dest, mode, pos === null, routeOptions]); // a changed option re-plans the route
+  }, [dest, mode, pos === null, routeOptions, optionsReady]); // a changed option re-plans the route
 
   // New route: start tracking it, and (driving) fetch the speed limits along it.
   const tracker = useRef<RouteTracker | null>(null);
@@ -340,9 +347,9 @@ function Main({ onLoggedOut }: { onLoggedOut: () => void }) {
     if (p.state === 'off' && gate.current.canStart(Date.now())) {
       gate.current.start();
       say('Rerouting.', true);
-      const go = () => { const id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode, routeOptionsRef.current) // (a loop goes back through what is left of it; a reroute keeps the saved route options)
+      const go = () => { const usedOptions = routeOptionsRef.current, id = routeSeq.current.next(); return fetchRoute([speed.current > 3 ? { ...pos, heading } : pos, ...(dest ? [dest] : loopRejoin(route.shape, t.cum, t.alongM))], mode, usedOptions) // (a loop goes back through what is left of it; a reroute keeps the saved route options)
         .then((r) => { gate.current.done(Date.now(), true); setOffline(false); if (!routeSeq.current.isCurrent(id)) return; said.current.clear(); setMsg(''); setRetry(null); setOffOptionsHint(false); setRoute(r); })
-        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) failRoute(e, () => { gate.current.reset(); go(); }); }); }; // keeps the old route on screen
+        .catch((e) => { gate.current.done(Date.now(), false, (e as { retryAfterS?: number }).retryAfterS ?? 0); if (routeSeq.current.isCurrent(id)) failRoute(e, () => { gate.current.reset(); go(); }, mode, usedOptions); }); }; // keeps the old route on screen
       go();
       return;
     }

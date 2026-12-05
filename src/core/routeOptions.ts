@@ -1,6 +1,8 @@
 // Route options for DRIVE mode: avoid tolls, motorways and unpaved roads. Pure: no storage, no network.
 // The Valhalla auto costing option names below (use_tolls, use_highways, exclude_unpaved) are from the
 // Valhalla documentation. They were NOT tried against a live routing server here: live behaviour is UNVERIFIED.
+import { PlainError } from './failure';
+import type { Mode } from './intents';
 
 export interface RouteOptions {
   avoidTolls: boolean;
@@ -46,6 +48,21 @@ export function routeOptionsChip(o: RouteOptions): string | null {
 /** Plain words when the router finds no route while an option is on; the app offers to turn them off. */
 export function routeOptionsRefusalText(o: RouteOptions): string {
   return anyRouteOption(o) ? 'No route found with those route options. Turn them off and try again.' : 'No route found between those places.';
+}
+
+// 154 (too far for the costing) and 171 (no road by a point) are about the places, not the route options.
+const EXPLAINED_ENGINE_CODES = new Set([154, 171]);
+
+/**
+ * The text to show for a refused route, or null when the normal failure message and Retry must be kept.
+ * Only a DRIVE request that actually carried options may blame the options; walk/run never send them, and
+ * the engine's own "too far" / "no road near that place" answers explain themselves.
+ */
+export function routeOptionsRefusal(e: unknown, mode: Mode, options: RouteOptions): string | null {
+  if (mode !== 'drive' || !anyRouteOption(options)) return null;
+  if (!(e instanceof PlainError)) return null;
+  if (e.errorCode !== undefined && EXPLAINED_ENGINE_CODES.has(e.errorCode)) return null;
+  return routeOptionsRefusalText(options);
 }
 
 /** The three switch rows: option key, label and the one-line help under it. */
